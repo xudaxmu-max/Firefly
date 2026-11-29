@@ -1,5 +1,6 @@
 ---
 import { render } from "astro:content";
+import "@/styles/article-reading.css";
 import Comment from "@components/comment/index.astro";
 import Markdown from "@components/common/Markdown.astro";
 import EncryptedPost from "@components/features/EncryptedPost.astro";
@@ -305,7 +306,7 @@ const relatedPosts = await getRelatedPosts(entry, 5);
 
       {entry.data.password ? (
         <EncryptedPost password={entry.data.password} slug={entry.id} hint={entry.data.passwordHint}>
-          <Markdown class="mb-6 markdown-content onload-animation">
+          <Markdown class="mb-6 markdown-content article-reading onload-animation">
             <Content />
           </Markdown>
 
@@ -395,7 +396,7 @@ const relatedPosts = await getRelatedPosts(entry, 5);
         </EncryptedPost>
       ) : (
         <>
-          <Markdown class="mb-6 markdown-content onload-animation">
+          <Markdown class="mb-6 markdown-content article-reading onload-animation">
             <Content />
           </Markdown>
 

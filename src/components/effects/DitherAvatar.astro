@@ -1,0 +1,131 @@
+<dither-avatar>
+	<slot />
+	<canvas aria-hidden="true"></canvas>
+</dither-avatar>
+
+<script>
+	class DitherAvatar extends HTMLElement {
+		private lifetime?: AbortController;
+		private resize?: ResizeObserver;
+		private frame = 0;
+		private media = matchMedia("(hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)");
+
+		private draw = () => {
+			this.frame = 0;
+			const img = this.querySelector("img");
+			const canvas = this.querySelector("canvas");
+			if (!this.media.matches || !img?.naturalWidth || !canvas || !this.clientWidth || !this.clientHeight) {
+				delete this.dataset.ready;
+				return;
+			}
+			// Two CSS pixels per sample, because a sidebar avatar is much smaller than a full-screen effect.
+			const w = Math.min(150, Math.max(1, Math.round(this.clientWidth / 2)));
+			const h = Math.min(150, Math.max(1, Math.round(this.clientHeight / 2)));
+			const ctx = canvas.getContext("2d", { willReadFrequently: true });
+			if (!ctx) return;
+			canvas.width = w;
+			canvas.height = h;
+			const scale = Math.max(w / img.naturalWidth, h / img.naturalHeight);
+			const width = img.naturalWidth * scale;
+			const height = img.naturalHeight * scale;
+			try {
+				ctx.fillStyle = "#e1efe7";
+				ctx.fillRect(0, 0, w, h);
+				ctx.drawImage(img, (w - width) / 2, (h - height) / 2, width, height);
+				const pixels = ctx.getImageData(0, 0, w, h);
+				const lightness = new Float32Array(w * h);
+				for (let i = 0; i < lightness.length; i++) {
+					const k = i * 4;
+					const gray = (.2126 * pixels.data[k] + .7152 * pixels.data[k + 1] + .0722 * pixels.data[k + 2]) / 255;
+					lightness[i] = Math.max(0, Math.min(1, (gray - .5) * 1.15 + .5));
+				}
+				for (let y = 0; y < h; y++) {
+					for (let x = 0; x < w; x++) {
+						const i = y * w + x;
+						const bit = lightness[i] < .5 ? 0 : 1;
+						const error = lightness[i] - bit;
+						// Floyd–Steinberg: write only to the remaining pixels.
+						if (x + 1 < w) lightness[i + 1] += error * 7 / 16;
+						if (y + 1 < h) {
+							if (x > 0) lightness[i + w - 1] += error * 3 / 16;
+							lightness[i + w] += error * 5 / 16;
+							if (x + 1 < w) lightness[i + w + 1] += error / 16;
+						}
+						const k = i * 4;
+						pixels.data[k] = bit ? 225 : 15;
+						pixels.data[k + 1] = bit ? 239 : 28;
+						pixels.data[k + 2] = bit ? 231 : 29;
+					}
+				}
+				ctx.putImageData(pixels, 0, 0);
+				this.dataset.ready = "";
+			} catch {
+				// The profile can be configured to use a remote image; keep the ordinary avatar if it is not canvas-readable.
+				delete this.dataset.ready;
+			}
+		};
+
+		private queue = () => {
+			if (!this.frame) this.frame = requestAnimationFrame(this.draw);
+		};
+
+		connectedCallback() {
+			this.lifetime = new AbortController();
+			const options = { signal: this.lifetime.signal };
+			this.querySelector("img")?.addEventListener("load", this.queue, options);
+			this.media.addEventListener("change", this.queue, options);
+			this.resize = new ResizeObserver(this.queue);
+			this.resize.observe(this);
+			this.addEventListener("pointermove", (event) => {
+				if (event.pointerType === "touch" || !this.media.matches || this.dataset.ready === undefined) return;
+				const box = this.getBoundingClientRect();
+				this.style.setProperty("--avatar-x", `${event.clientX - box.left}px`);
+				this.style.setProperty("--avatar-y", `${event.clientY - box.top}px`);
+				this.dataset.reveal = "";
+			}, options);
+			this.addEventListener("pointerleave", () => { delete this.dataset.reveal; }, options);
+			this.queue();
+		}
+
+		disconnectedCallback() {
+			this.lifetime?.abort();
+			this.resize?.disconnect();
+			cancelAnimationFrame(this.frame);
+			this.frame = 0;
+		}
+	}
+	if (!customElements.get("dither-avatar")) customElements.define("dither-avatar", DitherAvatar);
+</script>
+
+<style>
+	@property --avatar-hole {
+		syntax: "<length>";
+		inherits: false;
+		initial-value: 0px;
+	}
+	dither-avatar { display: block; position: relative; }
+	canvas {
+		position: absolute;
+		inset: 0;
+		width: 100%;
+		height: 100%;
+		pointer-events: none;
+		image-rendering: pixelated;
+		opacity: 0;
+	}
+	@supports (mask-image: radial-gradient(black, transparent)) {
+		@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+			dither-avatar[data-ready] canvas {
+				--avatar-hole: 0px;
+				opacity: 1;
+				mask-image: radial-gradient(circle at var(--avatar-x, 50%) var(--avatar-y, 50%), transparent calc(var(--avatar-hole) * .6), #000 var(--avatar-hole));
+				transition: --avatar-hole .7s ease-out, opacity .15s ease;
+			}
+			dither-avatar[data-ready][data-reveal] canvas {
+				--avatar-hole: clamp(38px, 5vw, 70px);
+				transition-duration: .12s, .15s;
+			}
+			:global(.profile-avatar-link:focus-visible) dither-avatar[data-ready] canvas { opacity: 0; }
+		}
+	}
+</style>

@@ -7,16 +7,38 @@ const input = document.getElementById("secret");
 const button = document.getElementById("open");
 const status = document.getElementById("status");
 const content = document.getElementById("entry");
+const relock = document.getElementById("relock");
+const outline = document.getElementById("journal-outline");
+const toc = document.getElementById("journal-toc");
+const viewer = document.getElementById("image-viewer");
+const viewerFigure = viewer.querySelector("figure");
 let generation = 0;
-document.addEventListener("worklog:date-change", () => {
+
+function lock() {
 	generation++;
 	input.value = "";
 	input.disabled = false;
 	button.disabled = false;
 	status.textContent = "";
+	if (viewer.open) viewer.close();
+	viewerFigure.replaceChildren();
 	content.replaceChildren();
 	content.hidden = true;
+	toc.replaceChildren();
+	outline.hidden = true;
+	relock.hidden = true;
 	gate.hidden = false;
+}
+document.addEventListener("worklog:date-change", lock);
+window.addEventListener("pagehide", lock);
+relock.addEventListener("click", () => {
+	lock();
+	input.focus();
+});
+viewer.querySelector("button").addEventListener("click", () => viewer.close());
+viewer.addEventListener("close", () => {
+	// A queued close event from a previous image must not clear a reopened viewer.
+	if (!viewer.open) viewerFigure.replaceChildren();
 });
 const encode = (s) => new TextEncoder().encode(s);
 const base64Bytes = (s) =>
@@ -28,28 +50,68 @@ function txt(tag, value) {
 	node.textContent = value;
 	return node;
 }
+function openImage(image, label) {
+	const full = image.cloneNode();
+	full.removeAttribute("loading");
+	viewerFigure.replaceChildren(full, txt("figcaption", label));
+	viewer.showModal();
+}
 function render(doc) {
 	if (doc.date !== host.dataset.date || !Array.isArray(doc.blocks))
 		throw Error("Unexpected document");
-	const fragment = document.createDocumentFragment();
-	const heading = txt("h2", doc.title);
-	heading.tabIndex = -1;
-	fragment.append(heading);
+	const header = document.createElement("header");
+	header.className = "post-header";
+	const title = txt("h1", doc.title);
+	title.tabIndex = -1;
+	const meta = document.createElement("div");
+	meta.className = "post-meta";
+	const date = txt("time", doc.date);
+	date.dateTime = doc.date;
+	meta.append(date, txt("span", "工作日志"), txt("span", "密码保护"));
+	header.append(title, meta);
+	const prose = document.createElement("div");
+	prose.className = "article-reading journal-prose";
+	const chapters = document.createDocumentFragment();
+	const mobileOutline = document.createElement("details");
+	mobileOutline.className = "mobile-outline";
+	const mobileNav = document.createElement("nav");
+	mobileNav.setAttribute("aria-label", "章节");
+	mobileOutline.append(txt("summary", "文章目录"), mobileNav);
+	let section = 0;
 	for (const [kind, label, value, bytes] of doc.blocks) {
-		if (kind === "heading") fragment.append(txt("h3", label));
-		else if (kind === "text") fragment.append(txt("p", label));
-		else if (
-			kind === "image" &&
-			["image/png", "image/jpeg", "image/webp"].includes(value)
-		) {
+		if (kind === "heading") {
+			const heading = txt("h2", label);
+			heading.id = `log-section-${++section}`;
+			prose.append(heading);
+			for (const nav of [chapters, mobileNav]) {
+				const item = txt("a", label);
+				item.href = `#${heading.id}`;
+				item.addEventListener("click", (event) => {
+					event.preventDefault();
+					heading.scrollIntoView({ block: "start" });
+					heading.tabIndex = -1;
+					heading.focus({ preventScroll: true });
+				});
+				nav.append(item);
+			}
+		} else if (kind === "text") prose.append(txt("p", label));
+		else if (kind === "image" && ["image/png", "image/jpeg", "image/webp"].includes(value)) {
 			if (typeof bytes !== "string" || !/^[A-Za-z0-9+/]+={0,2}$/.test(bytes))
 				throw Error("Unexpected image");
 			const figure = document.createElement("figure");
 			const image = document.createElement("img");
 			image.alt = label;
 			image.src = `data:${value};base64,${bytes}`;
-			figure.append(image, txt("figcaption", label));
-			fragment.append(figure);
+			image.loading = "lazy";
+			image.decoding = "async";
+			const open = document.createElement("button");
+			open.type = "button";
+			open.className = "image-open";
+			open.setAttribute("aria-label", `放大查看：${label}`);
+			open.append(image);
+			open.addEventListener("click", () => openImage(image, label));
+			figure.append(open, txt("figcaption", label));
+			prose.append(figure);
 		} else if (kind === "link") {
 			const url = new URL(value);
 			if (url.origin !== "https://github.com" || url.username || url.password)
@@ -59,13 +121,17 @@ function render(doc) {
 			link.rel = "noreferrer";
 			const line = document.createElement("p");
 			line.append(link);
-			fragment.append(line);
+			prose.append(line);
 		} else throw Error("Unexpected block");
 	}
-	content.replaceChildren(fragment);
+	if (section > 0) header.append(mobileOutline);
+	content.replaceChildren(header, prose);
+	toc.replaceChildren(chapters);
+	outline.hidden = section === 0;
+	relock.hidden = false;
 	content.hidden = false;
 	gate.hidden = true;
-	heading.focus();
+	title.focus({ preventScroll: true });
 }
 async function unlock() {
 	if (button.disabled) return;

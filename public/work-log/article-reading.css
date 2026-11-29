@@ -1,0 +1,23 @@
+/* One typography system for public articles and the password-protected reader. */
+.article-reading {
+	font-size: 1rem;
+	line-height: 1.85;
+	overflow-wrap: anywhere;
+}
+.article-reading :is(h2, h3, h4) {
+	line-height: 1.4;
+	scroll-margin-top: 6rem;
+}
+.article-reading h2 {
+	font-size: clamp(1.278rem, 2.4vw, 1.575rem);
+	font-weight: 700;
+}
+.article-reading h3 { font-size: clamp(1.12rem, 1.9vw, 1.3rem); }
+.article-reading p { line-height: inherit; }
+.article-reading figcaption {
+	font-size: .84rem;
+	line-height: 1.5;
+}
+@media (max-width: 640px) {
+	.article-reading { line-height: 1.8; }
+}
