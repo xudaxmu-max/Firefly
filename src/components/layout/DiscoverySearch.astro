@@ -1,3 +1,19 @@
+---
+import { siteConfig } from "@/config/siteConfig";
+import { getEnabledBooknavGroups } from "@/utils/booknav-utils";
+import { getSortedPostsList } from "@/utils/content-utils";
+import { getPostUrlBySlug, getTagUrl } from "@/utils/url-utils";
+
+const posts = (await getSortedPostsList()).filter(({ data }) => !data.draft && !data.password);
+const quickLinks = [
+	...posts.map(({ id, data }) => ({ kind: "文章", title: data.title, href: getPostUrlBySlug(id), detail: data.category || "" })),
+	...(siteConfig.pages.booknav ? getEnabledBooknavGroups().flatMap((group) => group.items
+		.filter((item) => /^https?:\/\//i.test(item.url))
+		.map((item) => ({ kind: "书签", title: item.title, href: item.url, detail: [group.name, item.desc].filter(Boolean).join(" ") }))) : []),
+	...Array.from(new Set(posts.flatMap(({ data }) => data.tags)), (title) =>
+		({ kind: "标签", title, href: getTagUrl(title), detail: "" })),
+];
+---
 <discovery-search>
 	<form action="/search/" method="get" role="search" aria-label="站内搜索">
 		<div class="field">
@@ -6,7 +22,7 @@
 				href="/search/"
 				data-no-swup
 				aria-label="展开搜索"
-				title="搜索文章（⌘K / Ctrl K）"
+				title="站内速查（⌘K / Ctrl K）"
 			>
 				<svg aria-hidden="true" viewBox="0 0 24 24">
 					<circle cx="10.5" cy="10.5" r="6.75"></circle><path
@@ -18,8 +34,8 @@
 			<input
 				name="q"
 				type="search"
-				placeholder="搜索文章"
-				aria-label="搜索文章"
+				placeholder="文章、书签、标签"
+				aria-label="搜索文章、书签、标签"
 				enterkeyhint="search"
 				autocomplete="off"
 				required
@@ -27,6 +43,17 @@
 			/>
 		</div>
 
+		<div class="quick-results" hidden>
+			<p class="quick-hint" aria-live="polite">输入关键词查文章标题、书签和标签。</p>
+			<ul>
+				{quickLinks.map(({ kind, title, href, detail }) => (
+					<li hidden data-quick-key={`${title} ${detail}`}>
+						<a href={href} data-no-swup><span>{title}</span><small>{kind}</small></a>
+					</li>
+				))}
+			</ul>
+			<button type="submit" class="full-search" disabled>搜索文章全文 ↗</button>
+		</div>
 	</form>
 </discovery-search>
 <script>
@@ -35,6 +62,25 @@
 			const form = this.querySelector("form")!;
 			const trigger = this.querySelector("a")!;
 			const input = this.querySelector("input")!;
+			const results = form.querySelector<HTMLElement>(".quick-results")!;
+			const hint = results.querySelector<HTMLElement>(".quick-hint")!;
+			const fullSearch = results.querySelector<HTMLButtonElement>("button")!;
+			const rows = [...results.querySelectorAll<HTMLLIElement>("[data-quick-key]")];
+			const normalize = (value: string) => value.normalize("NFKC").toLocaleLowerCase();
+			const updateMatches = () => {
+				const query = normalize(input.value.trim());
+				const terms = query.split(/\s+/);
+				let count = 0;
+				for (const row of rows) {
+					const match = query && terms.every((term) => normalize(row.dataset.quickKey ?? "").includes(term));
+					row.hidden = !match || count >= 8;
+					if (match) count++;
+				}
+				fullSearch.disabled = !query;
+				hint.textContent = query
+					? count ? `找到 ${count} 个快捷结果${count > 8 ? "，仅显示前 8 个" : ""}。` : "没有快捷结果，仍可搜索文章全文。"
+					: "输入关键词查文章标题、书签和标签。";
+			};
 			const controller = new AbortController();
 			this.cleanup = () => controller.abort();
 			const options = { signal: controller.signal };
@@ -43,6 +89,7 @@
 				trigger.setAttribute("aria-expanded", String(expanded));
 				trigger.setAttribute("aria-label", expanded ? "提交搜索" : "展开搜索");
 				input.disabled = !expanded;
+				results.hidden = !expanded;
 				if (expanded) {
 					const menu = this.closest("header")?.querySelector("details");
 					if (menu) menu.open = false;
@@ -51,8 +98,16 @@
 					input.value = "";
 					if (restoreFocus) trigger.focus({ preventScroll: true });
 				}
+				updateMatches();
 			};
 			setExpanded(false);
+			input.addEventListener("input", updateMatches, options);
+			input.addEventListener("keydown", (event) => {
+				if (event.key === "ArrowDown") {
+					const first = results.querySelector<HTMLAnchorElement>("li:not([hidden]) a");
+					if (first) { event.preventDefault(); first.focus(); }
+				}
+			}, options);
 			trigger.addEventListener(
 				"click",
 				(event) => {
@@ -205,6 +260,36 @@
 	.field:has(.trigger:focus-visible) {
 		outline: 2px solid #d9b878;
 		outline-offset: 2px;
+	}
+	.quick-results {
+		position: absolute;
+		top: calc(100% + 8px);
+		right: 0;
+		width: min(300px, calc(100vw - 36px));
+		max-height: min(60svh, 420px);
+		overflow: auto;
+		padding: 8px;
+		border-radius: 14px;
+		background: #111112;
+		box-shadow: var(--nav-shadow);
+	}
+	.quick-hint { padding: .35rem .55rem; font-size: .75rem; color: #c7c6c4; }
+	.quick-results a, .full-search {
+		display: flex;
+		justify-content: space-between;
+		width: 100%;
+		align-items: center;
+		gap: .65rem;
+		padding: .55rem .65rem;
+		border-radius: 8px;
+		text-align: start;
+		font-size: .85rem;
+	}
+	.quick-results small { flex: none; color: #dbca9d; }
+	.quick-results a:hover, .quick-results a:focus-visible, .full-search:not(:disabled):hover { background: #353533; }
+	.full-search:disabled { opacity: .5; }
+	@media (max-width: 480px) {
+		discovery-search { --closed-width: var(--nav-height); }
 	}
 	@media (prefers-reduced-motion: reduce) {
 		.field, input {

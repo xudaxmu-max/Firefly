@@ -3,7 +3,7 @@ title: 参考清单：原型机部件清单
 published: 2026-02-15
 updated: 2026-02-15
 description: 对PlanktoScope的BOM表做了一个整理，供后续检查使用
-author: 华仔
+author: huazai666
 image: /media/previous-blog/content/_resources/de559b88a0cb61d709b28b72129c5e0b.png
 category: BOM
 tags:
@@ -11,11 +11,32 @@ tags:
 - BOM
 draft: false
 ---
-## *PlanktoScope* 原型机部件清单
-* * *
-> 对PlanktoScope的BOM表做了一个整理，供后续检查使用
-* * *
-###  *2026-02-14*
+这是一份 **2026 年 2 月 14 日**整理的 PlanktoScope 原型机参考清单，方便按模块核对。
+
+> [!NOTE]
+> 这是原型机参考，不代表当前实物的装机配置。采购前请按手头版本复核型号和数量。
+
+## 按模块查部件
+
+<div class="bom-tools" data-bom-tools hidden>
+  <label>筛选模块或部件 <input type="search" placeholder="例如：镜头、HAT 1.3"></label>
+  <button type="button" data-bom-export>下载当前结果 CSV</button>
+  <span role="status" aria-live="polite"></span>
+</div>
+
+| 模块 | 主要部件 | 下方详图编号 |
+| --- | --- | --- |
+| 计算与存储 | Raspberry Pi 4 Model B（4 GB）、散热片、128 GB microSD | 1、2、6 |
+| 驱动与供电 | HAT 1.3、TMC5160、风扇、电源插座和开关、12 V / 4 A 适配器 | 5、11、12、32、33 |
+| 光学与照明 | Raspberry Pi HQ Camera、25 mm 和 12 mm M12 镜头、转接座、白光 LED | 7、8 |
+| 流路与采样 | 蠕动泵、软管组件、废液管组件、20 mL 注射器、气泡组件、Flowcell 300 V2.6 | 4、26–29、31 |
+| 结构与紧固 | 80 mm 线性步进电机、竹板、密封圈、螺钉、螺母、铜柱、脚垫、防水箱 | 3、10、13–25、34 |
+| 连接线 | 30 cm 双头 2 针排线 | 9 |
+
+## 原清单与详图
+
+以下保留原清单的编号和图片，便于对照旧记录；编号 30 在原文中未列出。
+
 1. [Raspberry Pi 4 Model B 4 Go（树莓派4）](https://www.kubii.com/en/nano-computers/2772-raspberry-pi-4-model-b-4gb-5056561800349.html)
 * * *
 ![9749ce7799e4b7854407af58830d5edd.png](/media/previous-blog/content/_resources/9749ce7799e4b7854407af58830d5edd.png)

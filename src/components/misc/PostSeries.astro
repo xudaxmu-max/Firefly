@@ -1,0 +1,35 @@
+---
+import { getSortedPostsList } from "@/utils/content-utils";
+import { getPostUrlBySlug, removeFileExtension } from "@/utils/url-utils";
+
+const { id } = Astro.props as { id: string };
+const ids = [
+	"work-notes-2026-11-20",
+	"work-notes-2026-11-23",
+	"work-notes-2026-11-24",
+	"work-notes-2026-11-25",
+];
+const slug = removeFileExtension(id);
+const posts = ids.includes(slug) ? await getSortedPostsList() : [];
+const byId = new Map(posts.filter(({ data }) => !data.draft && !data.password)
+	.map((post) => [removeFileExtension(post.id), post]));
+const chapters = ids.flatMap((key) => {
+	const post = byId.get(key);
+	return post ? [{ key, title: post.data.title, href: getPostUrlBySlug(post.id) }] : [];
+});
+const position = chapters.findIndex((chapter) => chapter.key === slug);
+---
+{position >= 0 && chapters.length > 1 && (
+	<nav class="card-base rounded-2xl p-5 mb-4" aria-label="系列：博客改造手记">
+		<p class="text-sm mb-1">系列 · {position + 1} / {chapters.length}</p>
+		<h2 class="font-bold text-xl mb-3">博客改造手记</h2>
+		<ol class="grid gap-2 list-decimal pl-5">
+			{chapters.map((chapter) => (
+				<li>{chapter.key === slug
+					? <span aria-current="page" class="font-semibold">{chapter.title}（当前）</span>
+					: <a class="underline underline-offset-3" href={chapter.href}>{chapter.title}</a>}
+				</li>
+			))}
+		</ol>
+	</nav>
+)}

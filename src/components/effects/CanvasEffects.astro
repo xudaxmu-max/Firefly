@@ -6,6 +6,7 @@
 >
 
 <script>
+	import { isHomePage } from "@/utils/layout-utils";
 	class CanvasEffect extends HTMLElement {
 		private stop?: () => void;
 		private observer?: IntersectionObserver;
@@ -32,6 +33,7 @@
 			this.observer.observe(this);
 			this.media.addEventListener("change", this.restart);
 			if (this.dataset.effect === "splash") {
+				document.addEventListener("swup:page:view", this.restart);
 				let dark = document.documentElement.classList.contains("dark");
 				this.themeObserver = new MutationObserver(() => {
 					const next = document.documentElement.classList.contains("dark");
@@ -47,15 +49,20 @@
 			}
 		}
 
+		private allowSplash() {
+			return isHomePage(location.pathname) && !this.media.matches;
+		}
+
 		private async start() {
 			if (this.stop || this.dataset.loading === "true") return;
 			const canvas = this.querySelector("canvas");
-			if (!canvas || (this.dataset.effect === "splash" && this.media.matches))
+			if (!canvas || (this.dataset.effect === "splash" && !this.allowSplash()))
 				return;
 			const version = ++this.version;
 			this.dataset.loading = "true";
 			const current = () =>
-				this.isConnected && this.visible && version === this.version;
+				this.isConnected && this.visible && version === this.version &&
+				(this.dataset.effect !== "splash" || this.allowSplash());
 			try {
 				if (this.dataset.effect === "waves") {
 					const { mountWaves } = await import("./Waves.js");
@@ -182,6 +189,7 @@
 			this.observer?.disconnect();
 			this.themeObserver?.disconnect();
 			this.media.removeEventListener("change", this.restart);
+			document.removeEventListener("swup:page:view", this.restart);
 			this.release();
 		}
 	}
@@ -237,19 +245,20 @@
 		}
 	}
 	canvas-effect.splash-cursor {
-		display: block;
+		display: none;
 		position: fixed;
 		inset: 0;
 		z-index: 45;
 		pointer-events: none;
 	}
+	body.is-home canvas-effect.splash-cursor { display: block; }
 	canvas-effect.splash-cursor canvas {
 		display: block;
 		width: 100%;
 		height: 100%;
 	}
 	@media (prefers-reduced-motion: reduce) {
-		canvas-effect.splash-cursor {
+		body.is-home canvas-effect.splash-cursor {
 			display: none;
 		}
 	}

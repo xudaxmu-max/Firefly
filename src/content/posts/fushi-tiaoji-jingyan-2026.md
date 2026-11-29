@@ -3,8 +3,7 @@ title: 我的考研复试与调剂实战复盘：从焦虑到上岸的完整经�
 published: 2026-03-13
 updated: 2026-03-13
 description: 这篇文章基于我在分享会使用的《复试调剂经验分享》PPT整理而成，按时间线复盘复试与调剂全流程，包含准备清单、常见误区和可执行建议，希望能给正在备战的你一些确定性。
-author: 华仔
-image: /media/previous-blog/assets/uploads/fushi-tiaoji-ppt/slide-01-img-04.png
+author: huazai666
 category: 感悟与总结
 tags:
 - 考研
@@ -14,11 +13,7 @@ tags:
 draft: false
 ---
 
-# 我的考研复试与调剂实战复盘：从焦虑到上岸的完整经验
-
 > 这篇文章由我的分享会 PPT（《复试调剂经验分享》）完整整理而来。内容按真实时间线展开，尽量把“我当时做了什么、为什么这样做、哪些坑不要再踩”说清楚。
-
-![分享会封面](/media/previous-blog/assets/uploads/fushi-tiaoji-ppt/slide-01-img-04.png)
 
 ## 一、先说结论：复试和调剂的本质不是“赌运气”
 我在这次复盘后最大的感受是：
@@ -175,4 +170,4 @@ draft: false
 
 ![结束页](/media/previous-blog/assets/uploads/fushi-tiaoji-ppt/slide-21-img-04.png)
 
-如果你也在准备复试或调剂，欢迎留言交流你的具体情况。我很愿意把自己走过的弯路和有效方法，继续讲给更多同学听。EOF
+如果你也在准备复试或调剂，可以先从上面的两份清单里，挑一件今天就能完成的事。

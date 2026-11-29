@@ -5,6 +5,9 @@ import {
 	NavBarSearchMethod,
 } from "../types/navBarConfig";
 
+import { commentConfig } from "./commentConfig";
+import { siteConfig } from "./siteConfig";
+
 // ============================================================================
 // 导航栏配置 - 根据顺序动态生成导航栏链接
 // NavBar Configuration - Dynamically generate navigation bar links based on order
@@ -28,26 +31,17 @@ const getDynamicNavBarConfig = (): NavBarConfig => {
 			// 分类
 			LinkPresets.Categories,
 
-			// 标签
-			LinkPresets.Tags,
 		],
 	});
 
-	//社交及其子菜单
-	links.push({
-		name: "社交",
-		url: "#",
-		icon: "material-symbols:group",
-		children: [LinkPresets.Guestbook],
-	});
-
-	// 我的及其子菜单
-	links.push({
-		name: "我的",
-		url: "#",
-		icon: "material-symbols:person",
-		children: [LinkPresets.Anime],
-	});
+	if (siteConfig.pages.guestbook && commentConfig.type !== "none") {
+		links.push({
+			name: "社交",
+			url: "#",
+			icon: "material-symbols:group",
+			children: [LinkPresets.Guestbook],
+		});
+	}
 
 	// 关于及其子菜单
 	links.push({
@@ -62,12 +56,6 @@ const getDynamicNavBarConfig = (): NavBarConfig => {
 		url: "#",
 		icon: "material-symbols:link",
 		children: [
-			{
-				name: "博客源码",
-				url: "https://github.com/xudaxmu-max/Firefly",
-				external: true,
-				icon: "fa7-brands:github",
-			},
 			{ name: "RSS 订阅", url: "/rss/", icon: "fa7-solid:rss" },
 		],
 	});
@@ -82,11 +70,6 @@ const getDynamicNavBarConfig = (): NavBarConfig => {
 			icon: "material-symbols:apps",
 			children: [
 				{
-					name: "工作日志",
-					url: "/work-log/",
-					icon: "material-symbols:article",
-				},
-				{
 					name: "时间线",
 					url: "/timeline/",
 					icon: "material-symbols:timeline",
@@ -95,11 +78,6 @@ const getDynamicNavBarConfig = (): NavBarConfig => {
 					name: "项目",
 					url: "/projects/",
 					icon: "material-symbols:folder-open-rounded",
-				},
-				{
-					name: "我的设备",
-					url: "/devices/",
-					icon: "material-symbols:devices",
 				},
 				{
 					name: "技能",

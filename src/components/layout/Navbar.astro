@@ -35,9 +35,9 @@ const hasDisplaySettings = displaySettingsConfig.themeColorSwitchable ||
                             <Icon is:inline name="material-symbols:palette-outline" class="text-[1.25rem]"></Icon>
                         </button>
                 )}
-                {/* @ts-ignore */}
-                <LightDarkSwitch client:load></LightDarkSwitch>
+                <LightDarkSwitch client:load systemOnly />
 	</div>
+    <div class="quick-theme" slot="quick-action"><LightDarkSwitch client:load /></div>
 </FloatingNav>
 <div class="nav-panels">
         {musicPlayerConfig.showInNavbar && (
@@ -49,9 +49,9 @@ const hasDisplaySettings = displaySettingsConfig.themeColorSwitchable ||
         <DisplaySettings client:load></DisplaySettings>
 </div>
 <style>
-	.nav-tools { display:flex; justify-content:space-evenly; border-top:1px solid #444; margin-top:.4rem; padding-top:.35rem; }
+	.nav-tools { display:flex; flex-wrap:wrap; justify-content:center; gap:.2rem; border-top:1px solid #444; margin-top:.4rem; padding-top:.35rem; }
+	.quick-theme { pointer-events:auto; }
 	.nav-tools :global(button.btn-plain) { color:#f6f4ef; }
-	.nav-tools :global(#theme-mode-panel) { top:auto; bottom:100%; right:0; padding-block:0 4px; }
 	.nav-panels { position:fixed; z-index:10; inset:4rem clamp(12px,4vw,80px) auto auto; }
 	.nav-panels :global(.float-panel) { right:0; max-width:calc(100vw - 24px); }
 </style>
@@ -121,19 +121,9 @@ function loadButtonScript() {
         }
     }
 
-    let themeSwitchBtn = document.getElementById("scheme-switch");
-    if (themeSwitchBtn) {
-        themeSwitchBtn.onclick = function () {
-            let themePanel = document.getElementById("theme-mode-panel");
-            if (themePanel) {
-                themePanel.classList.toggle("float-panel-closed");
-            }
-        };
-    }
-
     document.addEventListener("click", function(event) {
-        const panels = ["display-setting", "music-nav-panel", "theme-mode-panel"];
-        const buttons = ["display-settings-switch", "music-player-switch", "scheme-switch"];
+        const panels = ["display-setting", "music-nav-panel"];
+        const buttons = ["display-settings-switch", "music-player-switch"];
 
         panels.forEach((id, index) => {
             const panel = document.getElementById(id);

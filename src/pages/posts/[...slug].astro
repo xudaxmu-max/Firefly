@@ -20,6 +20,7 @@ import utc from "dayjs/plugin/utc";
 import CoverImage from "@/components/common/CoverImage.astro";
 import PostMetadata from "@/components/layout/PostMeta.astro";
 import RecommendedPost from "@/components/misc/RecommendedPost.astro";
+import PostSeries from "@/components/misc/PostSeries.astro";
 import SharePoster from "@/components/misc/SharePoster.svelte";
 import { coverImageConfig } from "@/config/coverImageConfig";
 import { licenseConfig } from "@/config/licenseConfig";
@@ -149,7 +150,8 @@ const relatedPosts = await getRelatedPosts(entry, 5);
               preview={false}
               apiUrls={apiUrls}
             />
-            <div class="absolute inset-x-4 top-3 z-10 flex flex-wrap items-center justify-end gap-x-3 gap-y-1 text-xs font-medium text-white drop-shadow-[0_1px_2px_rgb(0_0_0/0.9)]">
+            <div aria-hidden="true" class="pointer-events-none absolute inset-0 bg-linear-to-b from-black/65 via-transparent to-transparent"></div>
+            <div class="absolute top-3 right-4 z-10 flex w-fit max-w-[calc(100%_-_2rem)] flex-wrap items-center justify-end gap-x-3 gap-y-1 rounded-lg bg-black/75 px-2.5 py-1.5 text-xs font-medium text-white">
               <div class="flex items-center gap-1 whitespace-nowrap">
                 <Icon is:inline name="material-symbols:notes-rounded" class="text-base" />
                 <span>
@@ -171,7 +173,7 @@ const relatedPosts = await getRelatedPosts(entry, 5);
                 </div>
               )}
             </div>
-            <div class="absolute inset-x-0 bottom-0 px-6 md:px-9 pt-10 pb-3 bg-gradient-to-t from-black/80 via-black/45 to-transparent">
+            <div class="absolute inset-x-0 bottom-0 px-6 md:px-9 pt-10 pb-3 bg-linear-to-t from-black/90 via-black/75 to-transparent">
               <div
                 data-pagefind-body
                 data-pagefind-weight="10"
@@ -198,7 +200,7 @@ const relatedPosts = await getRelatedPosts(entry, 5);
       {
         !usePostCoverOverlay && (
           <div
-            class="flex flex-row text-black/30 dark:text-white/30 gap-5 mb-3 transition onload-animation"
+            class="flex flex-row text-black/65 dark:text-white/65 gap-5 mb-3 transition onload-animation"
           >
             <div class="flex flex-row items-center">
               <div
@@ -588,8 +590,90 @@ const relatedPosts = await getRelatedPosts(entry, 5);
     </a>
   </div>
 
+  <PostSeries id={entry.id} />
   <RecommendedPost relatedPosts={relatedPosts} currentPostId={entry.id} />
 
   <!-- 评论 -->
   {entry.data.comment && !entry.data.password && <Comment post={entry} />}
 </MainGridLayout>
+<script>
+  function prepareBom() {
+    for (const controls of document.querySelectorAll<HTMLElement>("[data-bom-tools]:not([data-ready])")) {
+      const next = controls.nextElementSibling;
+      const table = next instanceof HTMLTableElement ? next : next?.querySelector("table");
+      const input = controls.querySelector("input");
+      const button = controls.querySelector("button");
+      const status = controls.querySelector<HTMLElement>("[role=status]");
+      if (!table || !input || !button || !status) continue;
+      const rows = Array.from(table.tBodies[0]?.rows ?? []);
+      const update = () => {
+        const query = input.value.trim().normalize("NFKC").toLowerCase();
+        for (const row of rows) row.hidden = !row.textContent.normalize("NFKC").toLowerCase().includes(query);
+        const count = rows.filter((row) => !row.hidden).length;
+        button.disabled = count === 0;
+        status.textContent = `${count} / ${rows.length} 个模块`;
+      };
+      input.addEventListener("input", update);
+      button.addEventListener("click", () => {
+        const fields = (row: HTMLTableRowElement) => Array.from(row.cells, (c) => '"' + c.textContent.trim().replaceAll('"', '""') + '"').join(",");
+        const csv = [...Array.from(table.tHead?.rows ?? []), ...rows.filter((row) => !row.hidden)].map(fields).join("\r\n");
+        const url = URL.createObjectURL(new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8" }));
+        const link = document.createElement("a");
+        link.download = "planktoscope-bom.csv";
+        link.href = url;
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      });
+      controls.dataset.ready = "";
+      controls.hidden = false;
+      update();
+    }
+  }
+  prepareBom();
+  document.addEventListener("swup:page:view", prepareBom);
+
+  document.addEventListener("click", (event) => {
+    if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    const link = (event.target instanceof Element ? event.target.closest("a[data-bilibili]") : null) as HTMLAnchorElement | null;
+    const bvid = link?.dataset.bilibili;
+    if (!link || !bvid || !/^BV[0-9A-Za-z]{10}$/.test(bvid)) return;
+    event.preventDefault();
+    const frame = document.createElement("iframe");
+    frame.className = "bilibili-frame";
+    frame.title = link.textContent?.split("点击后")[0]?.trim() || "B 站视频";
+    frame.src = `https://player.bilibili.com/player.html?bvid=${bvid}&page=1&autoplay=0`;
+    frame.allowFullscreen = true;
+    frame.referrerPolicy = "strict-origin-when-cross-origin";
+    frame.tabIndex = 0;
+    link.replaceWith(frame);
+    frame.focus();
+  });
+</script>
+<style is:global>
+  #post-container .markdown-content blockquote {
+    font-style: normal;
+    color: var(--content-meta);
+    border-inline-start: 3px solid var(--primary);
+  }
+  #post-container .markdown-content blockquote p::before,
+  #post-container .markdown-content blockquote p::after { content: none; }
+  .markdown-content .bilibili-preview {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: .15rem .7rem;
+    align-items: center;
+    padding: 1rem;
+    border: 1px solid var(--line-divider);
+    border-radius: .75rem;
+    background: var(--btn-regular-bg);
+    text-decoration: none;
+  }
+  .markdown-content .bilibili-preview small { grid-column: 2; font-weight: 400; }
+  .markdown-content .bom-tools:not([hidden]) { display:flex; flex-wrap:wrap; align-items:end; gap:.5rem 1rem; }
+  .bom-tools label { display:grid; gap:.2rem; }
+  .bom-tools input, .bom-tools button { border:1px solid var(--line-divider); border-radius:.5rem; padding:.45rem .6rem; }
+  .bom-tools button { background:var(--btn-regular-bg); cursor:pointer; }
+  .bom-tools button:disabled { opacity:.5; cursor:default; }
+  .bom-tools [role=status] { font-size:.85rem; color:var(--content-meta); }
+  .markdown-content .bilibili-frame { width: 100%; aspect-ratio: 16 / 9; height: auto; border: 0; border-radius: .75rem; }
+</style>

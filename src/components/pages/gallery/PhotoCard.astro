@@ -14,7 +14,10 @@ const lqipProps = getLqipProps(src, undefined, true);
 ---
 
 <div class="gallery-photo-card break-inside-avoid mb-3">
-  <div
+  <a
+    href={src}
+    aria-label={alt ? `放大查看：${alt}` : "放大查看图片"}
+    data-no-swup
     data-fancybox={`gallery-${albumId}`}
     data-src={src}
     data-type="image"
@@ -28,5 +31,5 @@ const lqipProps = getLqipProps(src, undefined, true);
       decoding="async"
       class="w-full h-auto object-cover opacity-0 transition-all duration-500 ease-out group-hover:scale-105"
     />
-  </div>
+  </a>
 </div>

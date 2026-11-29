@@ -6,6 +6,7 @@
 
 <script>
 	import { sakuraConfig } from "@/config";
+	import { isHomePage } from "@/utils/layout-utils";
 	import type { SakuraConfig } from "@/types/effectsConfig";
 	import type {
 		SakuraManagerLike,
@@ -543,27 +544,23 @@
 		}
 		window.sakuraInitialized = true;
 
-		// 读取用户设置(localStorage 优先,缺省回退到配置默认值)
-		const storedEnabled = localStorage.getItem("sakuraEnabled");
-		const isEnabled =
-			storedEnabled !== null ? storedEnabled === "true" : sakuraConfig.enable;
-		const cfg: SakuraConfig = Object.assign({}, sakuraConfig, {
-			enable: isEnabled,
-		});
-		initSakura(cfg);
-
-		// 监听设置面板的樱花特效切换事件(放在守卫内,避免重复注册)
-		window.addEventListener("sakuraToggle", (e: Event) => {
-			const detail = (e as CustomEvent<{ enabled: boolean }>).detail;
-			if (!detail) return;
+		const motion = matchMedia("(prefers-reduced-motion: reduce)");
+		const update = () => {
+			const stored = localStorage.getItem("sakuraEnabled");
+			const enabled = stored !== null ? stored === "true" : sakuraConfig.enable;
+			const shouldRun = enabled && isHomePage(location.pathname) && !motion.matches;
 			const mgr = window.sakuraManager;
-			if (!mgr) return;
-			if (detail.enabled && !mgr.getIsRunning()) {
-				mgr.config.enable = true;
-				void mgr.init();
-			} else if (!detail.enabled && mgr.getIsRunning()) {
+			if (shouldRun && !mgr?.config.enable) {
+				initSakura({ ...sakuraConfig, enable: true });
+			} else if (!shouldRun && mgr?.config.enable) {
+				mgr.config.enable = false;
 				mgr.stop();
 			}
-		});
+		};
+		update();
+		window.addEventListener("sakuraToggle", update);
+		window.addEventListener("pageshow", update);
+		document.addEventListener("swup:page:view", update);
+		motion.addEventListener("change", update);
 	})();
 </script>

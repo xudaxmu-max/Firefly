@@ -62,7 +62,6 @@ const activeMore = extra.some((link) => current(link.url));
 				{
 					extra.map((link) => (
 						<a
-							data-no-swup={link.url === "/work-log/" ? "" : undefined}
 							href={link.url}
 							aria-current={current(link.url) ? "location" : undefined}
 						>
@@ -74,7 +73,7 @@ const activeMore = extra.some((link) => current(link.url));
 			</div>
 		</details>
 	</nav>
-	<DiscoverySearch />
+	<div class="nav-actions"><slot name="quick-action" /><DiscoverySearch /></div>
 </header>
 <script>
 	const menu = document.querySelector<HTMLDetailsElement>("#home-menu")!;
@@ -128,6 +127,8 @@ const activeMore = extra.some((link) => current(link.url));
 		pointer-events: none;
 		color: #f6f4ef;
 	}
+	.nav-actions { justify-self: end; display: flex; gap: 6px; align-items: center; }
+	.nav-actions:has(:global(discovery-search[expanded])) :global(.quick-theme) { display: none; }
 	.home-nav > a,
 	nav {
 		pointer-events: auto;
@@ -266,6 +267,7 @@ const activeMore = extra.some((link) => current(link.url));
 		}
 	}
 	@media (max-width: 480px) {
+		.nav-actions { gap: 4px; }
 		.home-nav {
 			grid-template-columns: auto 1fr auto;
 		}

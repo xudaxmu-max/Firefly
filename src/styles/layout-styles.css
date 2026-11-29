@@ -832,3 +832,32 @@ html[data-wallpaper-mode="fullscreen"] body:not(.wallpaper-initialized) .w-full.
         transition: top 0.3s cubic-bezier(0.25, 0.46, 0.45, 0.94) 0.2s !important;
     }
 }
+
+/* Keep titles readable without dimming the full artwork. */
+.banner-home-text-overlay .home-hero-text {
+    position: relative;
+    isolation: isolate;
+}
+.banner-home-text-overlay .home-hero-text::before {
+    content: "";
+    position: absolute;
+    inset: -1rem -0.5rem;
+    z-index: -1;
+    background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.72) 4%, rgba(0, 0, 0, 0.4) 47%, transparent 75%);
+    pointer-events: none;
+}
+@media (max-width: 640px) and (orientation: portrait) {
+    body.is-home.enable-banner {
+        --compact-home-banner: clamp(216px, 36svh, 332px);
+    }
+    html[data-wallpaper-mode="banner"] body.is-home.enable-banner #wallpaper-wrapper:not(.mobile-hide-banner) {
+        height: var(--compact-home-banner) !important;
+    }
+    body.is-home.enable-banner .main-layout-container:not(.no-banner-layout):not(.mobile-main-no-banner) {
+        top: calc(var(--compact-home-banner) - 2rem) !important;
+        min-height: calc(100svh - var(--compact-home-banner)) !important;
+    }
+}
+@media (min-width: 1280px) {
+    body.is-home:has(#left-sidebar-sticky) #category-bar-wrapper { display: none; }
+}
