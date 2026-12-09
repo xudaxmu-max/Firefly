@@ -1,8 +1,8 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-game-version="multi-v2">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#102923"><meta name="description" content="一场鹈鹕之间的七分制海边羽毛球赛。支持手机触控和电脑键盘。">
+<meta name="theme-color" content="#102923"><meta name="description" content="海边七分制鹈鹕羽球赛，含三重发球和千手接球。">
 <title>鹈鹕羽球赛 | huazai666</title>
 <style>
 :root{color-scheme:dark;--bg:#102923;--ink:#f3f6e9;--dim:#b8d1c2;--lime:#dcf48c;--line:#34564a;--panel:#19382f}
@@ -11,21 +11,28 @@
 .board{border:1px solid var(--line);border-radius:15px;overflow:hidden;background:#18382f;box-shadow:0 14px 40px #071b1788}.scores{display:grid;grid-template-columns:1fr auto 1fr;gap:1rem;align-items:center;text-align:center;padding:.58rem .75rem}.side{display:flex;justify-content:center;align-items:center;gap:.65rem}.side .side-name{color:var(--dim);font-weight:700}.side strong{font:900 1.75rem/1 ui-monospace,monospace;color:var(--lime)}.side.away strong{color:#ffb982}.vs{color:var(--dim);font:700 .75rem ui-monospace,monospace}.arena{position:relative;background:#ade2cf;overflow:hidden}canvas{display:block;width:100%;height:auto;aspect-ratio:960/430}.cover{position:absolute;inset:0;display:grid;place-items:center;background:#1029239c;padding:.65rem}.cover[hidden]{display:none}.cover-inner{background:#102923ed;text-align:center;padding:.7rem clamp(.75rem,4vw,1.6rem);border-radius:13px;border:1px solid #93bd9d;max-width:95%;box-shadow:0 10px 30px #09231c70}.cover h2{margin:0;font-size:clamp(1.2rem,3.5vw,2rem);line-height:1.2}.cover p{margin:.25rem 0 .55rem;color:var(--dim);font-size:.86rem}.bar{display:flex;gap:.55rem;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:.6rem .75rem}.bar p{margin:0;color:var(--dim);flex:1;min-width:11rem}.bar .actions{display:flex;gap:.4rem}.pad{display:grid;grid-template-columns:1fr 1fr 1.6fr;gap:.55rem;padding:0 .75rem .7rem}.pad button{font-weight:800;min-height:51px;touch-action:none;user-select:none}.pad button.held{background:#416751}.pad .primary.held{background:#f2ffb6}.legend{margin:.7rem 0 1rem;color:var(--dim);font-size:.87rem}.legend kbd{background:var(--panel);padding:.08rem .32rem;border:1px solid var(--line);border-radius:.25rem;color:var(--ink)}
 @media(max-width:550px){.wrap{width:calc(100% - 1.15rem)}.top{padding:.6rem 0}header{gap:.4rem;margin-bottom:.52rem}.round{font-size:.72rem;padding:.27rem .4rem}header p{font-size:.79rem}.scores{padding:.45rem}.side strong{font-size:1.45rem}.side .side-name{font-size:.8rem}.bar{padding:.35rem .45rem;gap:.35rem}.bar p{min-width:8.5rem;font-size:.77rem}.bar button{padding:.4rem .65rem}.pad{padding:0 .45rem .5rem}.cover-inner{padding:.52rem .65rem}.cover p{margin:.18rem 0 .35rem;font-size:.75rem}}
 @media(pointer:fine) and (min-width:760px){.pad{max-width:440px;margin:0 auto}}
+/* Compact match console */
+.wrap{width:min(1040px,100% - 2rem)}.top{padding:.72rem 0}header{margin:0 0 .55rem}h1{font-size:clamp(1.95rem,5.2vw,3.8rem);margin:.18rem 0 0}.round{letter-spacing:.07em}.scores{padding:.52rem .8rem;background:linear-gradient(90deg,#1b3f34,#122c26 50%,#3a382c)}.arena{border-block:1px solid #527762}.cover{background:#10292348}.cover-inner{padding:.7rem 1.2rem}.cover h2{margin:0 0 .48rem}.bar{display:grid;grid-template-columns:1fr auto;gap:.55rem;padding:.56rem .65rem}.actions{display:flex;gap:.35rem}.actions button{white-space:nowrap;padding:.4rem .62rem}.pad{max-width:none;width:100%;grid-template-columns:1fr 1fr 1.25fr;padding:0 .65rem .66rem;gap:.48rem}.skill-set{display:grid;grid-template-columns:1fr 1fr;gap:.42rem;min-width:0}.skill{display:flex;align-items:center;justify-content:center;gap:.35rem;min-width:0;padding:.35rem .55rem;font-weight:800;border-color:#557d65;background:linear-gradient(110deg,#1f4c3a,#203c33);white-space:nowrap;letter-spacing:.015em}.skill.hand{border-color:#817b57;background:linear-gradient(110deg,#40543a,#3c422f)}.skill svg{width:1.1rem;height:1.1rem;color:#d7f7a4;flex:none}.skill.hand svg{color:#ffe5a0}.skill:disabled{opacity:.42;cursor:default}.skill.live{background:#ffe09a;color:#213522;border-color:#ffe9ae;opacity:1;box-shadow:0 0 12px #f6d78868}.skill.live svg{color:inherit}.skill,.pad button{-webkit-tap-highlight-color:transparent}.score-chip{font:800 .7rem ui-monospace,monospace;color:#241d33;background:#daa9ff;border-radius:20px;padding:.19rem .4rem;white-space:nowrap}.score-chip[hidden]{display:none}.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}.board{margin-bottom:.8rem}
+@media(max-width:550px){.wrap{width:calc(100% - .9rem)}.top{padding:.48rem 0}.top a{font-size:.82rem}header{margin-bottom:.45rem}.bar{grid-template-columns:1fr auto;padding:.43rem .42rem;gap:.32rem}.actions{gap:.25rem}.actions button{font-size:.78rem;padding:.3rem .38rem}.skill-set{gap:.28rem}.skill{gap:.2rem;padding:.3rem .28rem;font-size:.82rem}.skill svg{width:.86rem;height:.86rem}.pad{padding:0 .42rem .48rem;gap:.36rem}.pad button{min-height:54px}.cover-inner{padding:.48rem .8rem}}
+@media(max-width:340px){.skill svg{display:none}.skill{font-size:.79rem}.stamp{letter-spacing:.08em}}
 </style>
 </head>
 <body>
 <main class="wrap">
   <div class="top"><a href="/projects/">← 返回博客项目</a><span class="stamp">FIREFLY ARCADE / 01</span></div>
-  <header><div><div class="kicker">COAST COURT</div><h1>鹈鹕羽球赛</h1><p>海边球场，和对面的鹈鹕打一局。</p></div><span class="round">先到 7 分获胜</span></header>
+  <header><div><div class="kicker">COAST COURT</div><h1>鹈鹕羽球赛</h1></div><span class="round">先到 7 分获胜</span></header>
   <section class="board" aria-label="鹈鹕羽毛球游戏">
-    <div class="scores"><div class="side"><span class="side-name">你 · 绿巾</span><strong id="home" aria-label="你的得分">0</strong></div><span class="vs">VS</span><div class="side away"><strong id="away" aria-label="电脑得分">0</strong><span class="side-name">电脑 · 橙巾</span></div></div>
+    <div class="scores"><div class="side"><span class="side-name">你 · 绿巾</span><strong id="home" aria-label="你的得分">0</strong></div><span class="vs">VS <span id="multiScore" class="score-chip" hidden aria-label="三球小比分"></span></span><div class="side away"><strong id="away" aria-label="电脑得分">0</strong><span class="side-name">电脑 · 橙巾</span></div></div>
     <div class="arena"><canvas id="court" width="960" height="430" role="img" aria-label="两只鹈鹕隔网对打的海边羽毛球场"></canvas>
-      <div class="cover" id="cover"><div class="cover-inner"><h2 id="overlayTitle">球场已就绪</h2><p id="overlayHint">靠近来球，等黄色圆圈亮起再挥拍。</p><button id="start" class="primary" type="button">开球</button></div></div>
+      <div class="cover" id="cover"><div class="cover-inner"><h2 id="overlayTitle">海边球场</h2><button id="start" class="primary" type="button">开球</button></div></div>
     </div>
-    <div class="bar"><p id="status" role="status" aria-live="polite">发球后注意落点，落地前把球打回去。</p><div class="actions"><button type="button" id="pause">暂停</button><button type="button" id="reset">重开</button></div></div>
+    <p class="sr-only" id="status" role="status" aria-live="polite"></p>
+    <div class="bar"><div class="skill-set" aria-label="技能">
+      <button id="triple" class="skill" type="button" aria-keyshortcuts="1"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="18" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M2 5h11v2H2zm2 6h9v2H4zm2 6h7v2H6z"/></svg>三重发球</button>
+      <button id="hands" class="skill hand" type="button" aria-keyshortcuts="2"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2" aria-hidden="true"><path d="M12 20V4m0 11L6 6m6 9 6-9M12 17l-9-4m9 4 9-4"/><path d="m9 20 3 2 3-2"/></svg>千手接球</button>
+    </div><div class="actions"><button type="button" id="pause">暂停</button><button type="button" id="reset">重开</button></div></div>
     <div class="pad" aria-label="触控按键"><button type="button" data-key="left" aria-label="向左移动">◀ 左移</button><button type="button" data-key="right" aria-label="向右移动">右移 ▶</button><button type="button" class="primary" data-key="hit">挥拍 / 发球</button></div>
   </section>
-  <p class="legend">键盘：<kbd>←</kbd> <kbd>→</kbd> 或 <kbd>A</kbd> <kbd>D</kbd> 移动，<kbd>空格</kbd> 发球 / 挥拍，<kbd>P</kbd> 暂停。触屏可按住方向键。比分每球都计。</p>
 </main>
 <script>
 "use strict";
@@ -34,55 +41,83 @@ const W=960,H=430,G=332,NET=251,GRAV=820;
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x)), mix=(a,b,t)=>a+(b-a)*t;
 const keys={left:false,right:false}, pointers=new Map();
 const p={x:245,walk:0,swing:0},cpu={x:714,walk:0,swing:0};
-let state="ready", prior="ready", score=[0,0], ball=null, last=0, buffered=0, server=0, wait=0, returns=0, dirty=0, message="";
+let state="ready", prior="ready", score=[0,0], balls=[], last=0, buffered=0, server=0, wait=0;
+let tripleUsed=false, handsUsed=false, handTime=0, computerServes=0, volley=[0,0], volleySize=1, cpuCooldown=0;
+let burstFx=0, burstSide=0, sparks=[];
 const prefersReduced=matchMedia("(prefers-reduced-motion: reduce)");
-const label=(m)=>{$("status").textContent=m;message=m};
-const scores=()=>{ $("home").textContent=score[0];$("away").textContent=score[1] };
-function overlay(title,hint,button){
- $("cover").hidden=!title;
- if(title){$("overlayTitle").textContent=title;$("overlayHint").textContent=hint;$("start").textContent=button}
+const NETX=W/2;
+const label=(m)=>{$("status").textContent=m};
+function scores(){ $("home").textContent=score[0];$("away").textContent=score[1] }
+function hud(){
+ const active=state==="rally";
+ $("triple").disabled=!((state==="ready" || state==="point"&&wait<=0)&&server===0 || active&&!tripleUsed&&balls.length===1&&balls[0].side===0&&balls[0].x<NETX-26);
+ $("hands").disabled=!active||handsUsed;$("hands").classList.toggle("live",handTime>0&&active);
  $("pause").textContent=state==="paused"?"继续":"暂停";
- $("pause").disabled=state!=="paused"&&state!=="rally"&&state!=="point";
+ $("pause").disabled=!active&&state!=="point"&&state!=="paused";
+ $("multiScore").hidden=volleySize===1||(!active&&state!=="paused");
+ $("multiScore").textContent=volley.join(" : ");
+}
+function overlay(title,button){
+ $("cover").hidden=!title;
+ if(title){$("overlayTitle").textContent=title;$("start").textContent=button}
+ hud()
 }
 function reset(){
- score=[0,0];scores();p.x=245;cpu.x=714;p.swing=cpu.swing=0;ball=null;server=0;state="ready";buffered=0;clearKeys();
- label("准备好后开球。");overlay("球场已就绪","靠近来球，等黄色圆圈亮起再挥拍。","开球")
+ score=[0,0];scores();p.x=245;cpu.x=714;p.swing=cpu.swing=0;balls=[];server=0;state="ready";buffered=0;
+ tripleUsed=handsUsed=false;handTime=burstFx=computerServes=0;volley=[0,0];volleySize=1;sparks=[];clearKeys();
+ label("比分重置。");overlay("海边球场","开球")
 }
-function arc(x,y,target,d,side){
+function arc(x,y,target,d,side,id,hits=0,delay=0,glow=false){
  const vx=(target-x)/d,vy=(G-9-y-.5*GRAV*d*d)/d;
- ball={x,y,vx,vy,side,target,trail:[],time:0}
+ return {x,y,vx,vy,side,target,trail:[],time:0,id,hits,delay,glow}
 }
-function serve(){
- p.x=245;cpu.x=714;returns=0;buffered=0;dirty=0;
- const side=server, x=side?cpu.x-27:p.x+27;
- arc(x,249,side?214:726,1.39,side);
- state="rally";overlay();label(side?"电脑发球，准备接球！":"你发球了，注意对手回球。")
+function fire(side,firstId=0,three=false,stagger=.11,fromX){
+ const x=fromX??(side?cpu.x-27:p.x+27);
+ if(!three)return [arc(x,249,side?214:726,1.39,side,0)];
+ const targets=side?[197,333,118]:[714,849,585];
+ return targets.slice(firstId).map((target,i)=>arc(x,249,target,1.36+i*.09,side,i+firstId,0,i*stagger,true));
 }
-function point(winner, why){
- ball=null; buffered=0; score[winner]++; scores();server=winner;
- if(score[winner]>=7){
-  state="over";
-  label(winner===0?"比赛结束：你赢了！":"比赛结束：电脑获胜。");
-  overlay(winner===0?"绿巾鹈鹕获胜！":"橙巾鹈鹕获胜",score.join(" : ")+" · 再来打一局","再来一局");return
- }
- state="point";wait=.6;label((winner===0?"你得一分！":"电脑得一分。")+" "+why);
- overlay("本球"+(winner===0?"你得分":"电脑得分"),"比分 "+score.join(" : ")+" · "+(server?"电脑":"你")+"发下一球","下一球");
+function serve(forceTriple=false){
+ p.x=245;cpu.x=714;buffered=0;handTime=0;cpuCooldown=0;sparks=[];
+ handsUsed=false; if(server) computerServes++;
+ const three=forceTriple||(server===1&&computerServes%2===1);
+ tripleUsed=three;volley=[0,0];volleySize=three?3:1;
+ balls=fire(server,0,three);
+ if(three){burstFx=.68;burstSide=server}else burstFx=0;
+ state="rally";overlay();label(three?"三球回合。":"开球。")
 }
-function canHit(bird,side){
- if(!ball||state!=="rally"||ball.side===side||ball.vy<45)return false;
- if(side?ball.x<NETX+18:ball.x>NETX-18)return false;
- return Math.abs(ball.x-bird.x)<(side?55:70)&&ball.y>132&&ball.y<G-8
+function point(winner){
+ balls=[];buffered=0;handTime=0;score[winner]++;scores();server=winner;
+ label((winner===0?"你得分。":"电脑得分。")+" 比分 "+score.join(" 比 "));
+ if(score[winner]>=7){state="over";overlay(winner===0?"绿巾鹈鹕获胜！":"橙巾鹈鹕获胜","再来一局");return}
+ state="point";wait=.38;overlay(winner===0?"你得分":"电脑得分","下一球");
 }
-const NETX=W/2;
-function swing(bird,side){
- if(!canHit(bird,side))return false;
- bird.swing=.23;returns++;
- const swingBias=side?0:((held("right")?1:0)-(held("left")?1:0));
- const target=side?clamp(240+(Math.random()-.5)*155,142,325):clamp(716+swingBias*106+(Math.random()-.5)*72,580,864);
- const dx=Math.abs(target-ball.x),time=clamp(.91+dx*.00092,1.27,1.62);
- const orig=ball;
- arc(orig.x,orig.y,target,time,side);
- label(side?"对手回球，移向落点。":"好球！准备下一拍。");
+function ballResult(index,winner){
+ volley[winner]++;balls.splice(index,1);hud();
+ if(volley[winner]>=Math.ceil(volleySize/2)) point(winner);
+}
+function canHit(b,bird,side){
+ if(!b||state!=="rally"||b.side===side||b.vy<45||b.delay>0)return false;
+ if(side?b.x<NETX+13:b.x>NETX-13)return false;
+ return Math.abs(b.x-bird.x)<(side?60:82)&&b.y>118&&b.y<G-8
+}
+function splash(x,y,color){
+ if(prefersReduced.matches)return;
+ for(let i=0;i<8;i++){const a=i/8*Math.PI*2;const v=65+(i%3)*25;sparks.push({x,y,vx:Math.cos(a)*v,vy:Math.sin(a)*v,life:.4,color})}
+}
+function swing(index,bird,side,special=false){
+ const b=balls[index]; if(!b)return false;
+ if(!special&&!canHit(b,bird,side))return false;
+ bird.swing=.23;
+ const swingBias=side?0:(Number(held("right"))-Number(held("left")));
+ const lane=volleySize===3?(b.id===1?75:b.id===2?-75:0):0;
+ const target=side?clamp(240+lane+(Math.random()-.5)*120,103,392):clamp(716+lane+swingBias*77+(Math.random()-.5)*58,558,872);
+ const dx=Math.abs(target-b.x), frac=Math.abs(NETX-b.x)/dx;
+ const startY=b.y, endY=G-9;
+ const minArc=frac>0&&frac<1?Math.sqrt(Math.max(0,((startY*(1-frac)+endY*frac)-(NET-12))*2/(GRAV*frac*(1-frac)))):0;
+ const time=clamp(Math.max(minArc,.93+dx*.001),1.27,2);
+ balls[index]=arc(b.x,b.y,target,time,side,b.id,b.hits+1,0,special||b.glow);
+ if(special)splash(b.x,b.y,"#ffdb86");
  return true
 }
 function action(){
@@ -91,18 +126,33 @@ function action(){
  if(state==="over"){reset();serve();return}
  if(state==="paused"){togglePause();return}
  if(state!=="rally")return;
- buffered=.22;
- if(swing(p,0)){buffered=0;return}
+ buffered=.30;
+ const i=balls.findIndex(b=>canHit(b,p,0));
+ if(i>=0&&swing(i,p,0)){buffered=0;return}
  p.swing=.16
 }
+function triple(){
+ if($("triple").disabled)return;
+ if(state==="ready"||state==="point"){serve(true);return}
+ const b=balls[0];
+ tripleUsed=true;volleySize=3;burstFx=.68;burstSide=0;b.glow=true;
+ balls.push(...fire(0,1,true,.17,clamp(p.x+27,90,448)).map((extra,i)=>({...extra,delay:.10+i*.15})));
+ splash(p.x+37,250,"#d6adff");hud();label("三重发球。")
+}
+function hands(){
+ if($("hands").disabled)return;
+ handsUsed=true;handTime=3.2;p.swing=.2;
+ splash(p.x,249,"#ffdc80");hud();label("千手接球。")
+}
 function togglePause(){
- if(state==="paused"){state=prior;if(state==="point")overlay("下一球","比分 "+score.join(" : "),"发球");else overlay();label("比赛继续。");return}
+ if(state==="paused"){state=prior;if(state==="point")overlay("比分 "+score.join(" : "),"下一球");else overlay();label("比赛继续。");return}
  if(state!=="rally"&&state!=="point")return;
- prior=state;state="paused";clearKeys();label("比赛已暂停。");overlay("暂停","按 P 或点按钮继续","继续");
+ prior=state;state="paused";clearKeys();label("比赛暂停。");overlay("暂停","继续");
 }
 function held(k){return keys[k]||[...pointers.values()].includes(k)}
 function clearKeys(){keys.left=keys.right=false;pointers.clear();document.querySelectorAll(".held").forEach(b=>b.classList.remove("held"))}
 $("start").addEventListener("click",action);$("pause").addEventListener("click",togglePause);$("reset").addEventListener("click",reset);
+$("triple").addEventListener("click",triple);$("hands").addEventListener("click",hands);
 const keyMap={arrowleft:"left",a:"left",arrowright:"right",d:"right"};
 addEventListener("keydown",e=>{
  if(e.altKey||e.ctrlKey||e.metaKey)return;
@@ -110,6 +160,8 @@ addEventListener("keydown",e=>{
  if(keyMap[k]){e.preventDefault();keys[keyMap[k]]=true}
  else if(k===" "&&!(e.target instanceof HTMLButtonElement)&&!e.repeat){e.preventDefault();action()}
  else if(k==="p"&&!e.repeat){e.preventDefault();togglePause()}
+ else if(k==="1"&&!e.repeat){e.preventDefault();triple()}
+ else if(k==="2"&&!e.repeat){e.preventDefault();hands()}
 });
 addEventListener("keyup",e=>{const k=keyMap[e.key.toLowerCase()];if(k)keys[k]=false});
 for(const b of document.querySelectorAll("[data-key]")){
@@ -120,24 +172,37 @@ for(const b of document.querySelectorAll("[data-key]")){
 }
 addEventListener("blur",clearKeys);document.addEventListener("visibilitychange",()=>{if(document.hidden){clearKeys();if(state==="rally")togglePause()}});
 function tick(dt){
- if(state==="point"){wait=Math.max(0,wait-dt);return}
- if(state!=="rally"||!ball)return;
+ if(state==="point"){const can=wait<=0;wait=Math.max(0,wait-dt);if(!can&&wait<=0)hud();return}
+ if(state!=="rally"||!balls.length)return;
+ const hadHands=handTime>0, tripleWasDisabled=$("triple").disabled;
+ handTime=Math.max(0,handTime-dt);burstFx=Math.max(0,burstFx-dt);cpuCooldown=Math.max(0,cpuCooldown-dt);
  p.swing=Math.max(0,p.swing-dt);cpu.swing=Math.max(0,cpu.swing-dt);
  const direction=Number(held("right"))-Number(held("left"));
  p.x=clamp(p.x+direction*340*dt,81,443);p.walk+=Math.abs(direction)*dt*16;
- const aim=ball.side===0?clamp(ball.target-15,535,898):716;
- const offset=aim-cpu.x,aiSpeed=returns>=5?196:255;
+ const threats=balls.filter(b=>b.side===0&&b.hits<6&&b.delay<=0);
+ const threatening=threats.reduce((old,b)=>!old||(b.target-b.x)/b.vx<(old.target-old.x)/old.vx?b:old,null);
+ const aim=threatening?clamp(threatening.target-15,526,898):716;
+ const offset=aim-cpu.x, aiSpeed=volleySize===3?279:255;
  const step=clamp(offset,-aiSpeed*dt,aiSpeed*dt);
  cpu.x=clamp(cpu.x+step,518,894);cpu.walk+=Math.abs(step)*.055;
  buffered=Math.max(0,buffered-dt);
- const b=ball; b.time+=dt; const oldX=b.x;
- b.x+=b.vx*dt;b.y+=b.vy*dt+.5*GRAV*dt*dt;b.vy+=GRAV*dt;
- if(dirty++%2===0){b.trail.push([b.x,b.y]);if(b.trail.length>10)b.trail.shift()}
- if((oldX<NETX)!==(b.x<NETX)&&b.y>NET-4){point(1-b.side,"羽球触网。");return}
- if(buffered&&swing(p,0)){buffered=0;return}
- // The rival returns routine shots late, but loses its timing in longer rallies.
- if(returns<6&&canHit(cpu,1)&&b.y>273){swing(cpu,1);return}
- if(b.y>=G-8&&b.vy>0){const inCourt=b.x>=77&&b.x<=883;point(inCourt?(b.x<NETX?1:0):1-b.side,inCourt?"羽球落地。":"羽球出界。")}
+ sparks=sparks.filter(s=>{s.x+=s.vx*dt;s.y+=s.vy*dt;s.life-=dt;return s.life>0});
+ for(let i=balls.length-1;i>=0&&state==="rally";i--){
+  const b=balls[i]; if(b.delay>0){b.delay-=dt;continue}
+  b.time+=dt; const oldX=b.x;
+  b.x+=b.vx*dt;b.y+=b.vy*dt+.5*GRAV*dt*dt;b.vy+=GRAV*dt;
+  if(!prefersReduced.matches){b.trail.push([b.x,b.y]);if(b.trail.length>12)b.trail.shift()}
+  if((oldX<NETX)!==(b.x<NETX)&&b.y>NET-4){ballResult(i,1-b.side);continue}
+  const fanCatch=handTime>0&&b.side===1&&b.x<NETX-24&&b.vy>85&&b.y>158&&b.y<G-5&&Math.abs(b.x-p.x)<210;
+  if(fanCatch&&swing(i,p,0,true))continue;
+  if(buffered&&swing(i,p,0)){buffered=0;continue}
+  if(cpuCooldown===0&&b.hits<6&&canHit(b,cpu,1)&&b.y>265){swing(i,cpu,1);cpuCooldown=.1;continue}
+  if(b.y>=G-8&&b.vy>0){const inCourt=b.x>=77&&b.x<=883;ballResult(i,inCourt?(b.x<NETX?1:0):1-b.side)}
+ }
+ if(state==="rally"){
+  const canTriple=!tripleUsed&&balls.length===1&&balls[0].side===0&&balls[0].x<NETX-26;
+  if(hadHands!==(handTime>0)||tripleWasDisabled===canTriple)hud()
+ }
 }
 function ellipse(x,y,rx,ry,fill){ctx.beginPath();ctx.ellipse(x,y,rx,ry,0,0,Math.PI*2);ctx.fillStyle=fill;ctx.fill()}
 function poly(points,fill){ctx.beginPath();points.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.closePath();ctx.fillStyle=fill;ctx.fill()}
@@ -190,18 +255,44 @@ function bird(b,side){
  for(let i=-9;i<=9;i+=6)line(-7,i,7,i,"#d7eece",1);
  ctx.restore();ctx.restore();ctx.restore()
 }
+function fan(t){
+ if(handTime<=0)return;
+ ctx.save();ctx.translate(p.x,296);
+ const fade=Math.min(1,handTime*3);
+ ctx.globalAlpha=fade;
+ const wobble=prefersReduced.matches?0:Math.sin(t*14)*.06;
+ for(let i=0;i<8;i++){
+  const a=-2.95+i*.37+wobble, r=74+((i+1)%2)*18;
+  const x=Math.cos(a)*r,y=Math.sin(a)*r;
+  ctx.beginPath();ctx.moveTo(-8,0);ctx.quadraticCurveTo(x*.55,y*.32+12,x,y);ctx.strokeStyle=i%2?"#ffcb67":"#ffe8a3";ctx.lineWidth=4;ctx.stroke();
+  ctx.save();ctx.translate(x,y);ctx.rotate(a+1.57);
+  ellipse(0,-8,13,17,"#ffe688");ellipse(0,-8,9,13,"#44715c");
+  for(let j=-7;j<=7;j+=5){line(j,-17,j,0,"#fff0be");line(-8,j-8,8,j-8,"#fff0be")}
+  ctx.restore()
+ }
+ ctx.restore()
+}
 function draw(t){
  backdrop(t);net();
- if(ball&&state==="rally"){
-  const x=clamp(ball.target,80,880);ellipse(x,352,17,4,"#faffba94");
-  ball.trail.forEach(([x,y],i)=>ellipse(x,y,2+i*.23,2+i*.23,"rgba(255,255,228,"+((i+2)/40)+")"));
-  if(canHit(p,0)){ctx.beginPath();ctx.arc(ball.x,ball.y,17,0,Math.PI*2);ctx.lineWidth=3;ctx.strokeStyle="#ffef74";ctx.stroke()}
+ if(burstFx>0&&!prefersReduced.matches){
+  ctx.save();ctx.globalAlpha=Math.min(1,burstFx*2);
+  const xx=burstSide?cpu.x:p.x,yy=250,dir=burstSide?-1:1;
+  for(let i=0;i<3;i++){
+   ctx.beginPath();ctx.moveTo(xx,yy);ctx.quadraticCurveTo(xx+dir*(60+i*10),yy-100+i*47,xx+dir*(140+i*24),yy-60+i*39);
+   ctx.lineWidth=4-i*.6;ctx.strokeStyle=i===1?"#fff2ce":"#d7b1ff";ctx.stroke()
+  }
+  ctx.restore()
  }
- bird(p,0);bird(cpu,1);
- if(ball){
-  ctx.save();ctx.translate(ball.x,ball.y);ctx.rotate(Math.atan2(ball.vy,ball.vx));poly([[-2,-3],[-15,-8],[-17,-4],[-16,0],[-17,4],[-15,8],[-2,3]],"#fffbe9");
-  line(-14,-5,-4,0,"#d3c8a7");line(-14,5,-4,0,"#d3c8a7");ellipse(0,0,4.6,3.9,"#f9dc73");ctx.restore()
+ fan(t);bird(p,0);bird(cpu,1);
+ for(const b of balls){
+  if(b.delay>0)continue;
+  const tones=["#fff3c6","#dfafee","#8de7dd"],tone=b.glow?tones[b.id%3]:tones[0];
+  for(let i=0;i<b.trail.length;i++){const [u,v]=b.trail[i];ctx.globalAlpha=(i+1)/28;ellipse(u,v,1+i*.22,1+i*.22,tone)}ctx.globalAlpha=1;
+  ctx.save();ctx.translate(b.x,b.y);ctx.rotate(Math.atan2(b.vy,b.vx));
+  poly([[-2,-3],[-15,-8],[-17,-4],[-16,0],[-17,4],[-15,8],[-2,3]],tone);
+  line(-14,-5,-4,0,"#d3c8a7");line(-14,5,-4,0,"#d3c8a7");ellipse(0,0,b.glow?5.6:4.6,b.glow?4.9:3.9,b.glow?"#ffda82":"#f9dc73");ctx.restore()
  }
+ for(const s of sparks){ctx.globalAlpha=s.life/.4;ellipse(s.x,s.y,2.3,2.3,s.color)}ctx.globalAlpha=1
 }
 function frame(now){const dt=last?Math.min((now-last)/1000,.025):0;last=now;tick(dt);draw(now/1000);requestAnimationFrame(frame)}
 reset();requestAnimationFrame(frame);
