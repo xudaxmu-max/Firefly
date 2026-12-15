@@ -230,7 +230,7 @@ const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 const parseColor = (value) => {
 	let hex = String(value).replace("#", "").trim();
 	if (hex.length === 3) hex = [...hex].map((char) => char + char).join("");
-	const number = parseInt(hex.slice(0, 6), 16);
+	const number = Number.parseInt(hex.slice(0, 6), 16);
 	if (Number.isNaN(number)) return [1, 1, 1];
 	return [
 		((number >> 16) & 255) / 255,
@@ -421,7 +421,7 @@ export function mountSplashCursor(
 			requestAnimationFrame(retire);
 			return;
 		}
-		Object.values(programs).forEach((item) => gl.deleteProgram(item.program));
+		for (const item of Object.values(programs)) gl.deleteProgram(item.program);
 	};
 
 	const release = () => {
@@ -1000,7 +1000,7 @@ export function mountSplashCursor(
 			pointer.moved = false;
 			flush(pointer, dt, now);
 		});
-		bursts.splice(0).forEach((point) => burst(point.x, point.y, now));
+		for (const point of bursts.splice(0)) burst(point.x, point.y, now);
 		step(dt);
 		render();
 		const quiet = (2.2 * s.trail + 0.4) * 1000;
@@ -1079,14 +1079,14 @@ export function mountSplashCursor(
 		});
 	};
 	const onTouchMove = (event) => {
-		Array.from(event.changedTouches).forEach((touch) =>
-			track(`t${touch.identifier}`, touch.clientX, touch.clientY),
-		);
+		for (const touch of Array.from(event.changedTouches)) {
+			track(`t${touch.identifier}`, touch.clientX, touch.clientY);
+		}
 	};
 	const onTouchEnd = (event) => {
-		Array.from(event.changedTouches).forEach((touch) =>
-			pointers.delete(`t${touch.identifier}`),
-		);
+		for (const touch of Array.from(event.changedTouches)) {
+			pointers.delete(`t${touch.identifier}`);
+		}
 	};
 	const onLeave = () => {
 		pointers.forEach((pointer) => {

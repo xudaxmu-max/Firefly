@@ -47,6 +47,10 @@
   },
   "overrides": [
     {
+      "includes": ["**/src/data/bilibili-follows.json"],
+      "formatter": { "indentStyle": "space", "indentWidth": 2 }
+    },
+    {
       "includes": ["**/*.svelte", "**/*.astro", "**/*.vue"],
       "linter": {
         "rules": {

@@ -55,7 +55,7 @@ const fadeMask = (amount) => {
 		.map((stop) =>
 			stop.replace(
 				/ ([\d.]+)%$/,
-				(_, value) => ` ${(100 - parseFloat(value)).toFixed(2)}%`,
+				(_, value) => ` ${(100 - Number.parseFloat(value)).toFixed(2)}%`,
 			),
 		)
 		.join(", ");
@@ -69,7 +69,7 @@ const lightnessOf = (color) => {
 	if (hex.length === 3 || hex.length === 4) hex = hex.replace(/./g, "$&$&");
 	hex = hex.slice(0, 6);
 	if (!/^[0-9a-f]{6}$/i.test(hex)) return 0.6;
-	const value = parseInt(hex, 16);
+	const value = Number.parseInt(hex, 16);
 	const channels = [value >> 16, (value >> 8) & 255, value & 255];
 	return (Math.max(...channels) + Math.min(...channels)) / 510;
 };
@@ -161,10 +161,10 @@ const viewFor = (tiltX, tiltY, width, height, cellSize) => {
 		[width, height],
 		[0, height],
 	];
-	let x0 = Infinity;
-	let y0 = Infinity;
-	let x1 = -Infinity;
-	let y1 = -Infinity;
+	let x0 = Number.POSITIVE_INFINITY;
+	let y0 = Number.POSITIVE_INFINITY;
+	let x1 = Number.NEGATIVE_INFINITY;
+	let y1 = Number.NEGATIVE_INFINITY;
 	const include = (x, y) => {
 		const [px, py] = project(inverse, x, y);
 		x0 = Math.min(x0, px);
@@ -441,7 +441,7 @@ export function mountShapeGrid(
 		const { stepX, stepY } = layout;
 		const ci = Math.round(wx / stepX);
 		const cj = Math.round(wy / stepY);
-		let best = Infinity;
+		let best = Number.POSITIVE_INFINITY;
 		let cell = [ci, cj];
 		for (let i = ci - 2; i <= ci + 2; i++) {
 			for (let j = cj - 2; j <= cj + 2; j++) {
@@ -530,7 +530,9 @@ export function mountShapeGrid(
 		const markers = s.shape === "cross" || s.shape === "dot";
 		const elapsed = state.time - state.startedAt;
 		const introRadius =
-			s.intro && !reduce ? elapsed * view.reach * 1.8 : Infinity;
+			s.intro && !reduce
+				? elapsed * view.reach * 1.8
+				: Number.POSITIVE_INFINITY;
 		const originX = state.width / 2;
 		const originY = state.height / 2;
 		const centerX = originX + state.offsetX;
@@ -574,7 +576,7 @@ export function mountShapeGrid(
 		if (s.shape === "dot") ctx.fill();
 		else ctx.stroke();
 
-		if (introRadius !== Infinity) {
+		if (introRadius !== Number.POSITIVE_INFINITY) {
 			const gradient = ctx.createRadialGradient(
 				originX,
 				originY,
@@ -615,7 +617,7 @@ export function mountShapeGrid(
 						hue = seed * 360;
 					}
 				}
-				if (introRadius !== Infinity) {
+				if (introRadius !== Number.POSITIVE_INFINITY) {
 					const front = introRadius - Math.hypot(cx - centerX, cy - centerY);
 					if (front < 0) continue;
 					const wave = Math.exp(-((front / (size * 1.4)) ** 2)) * 0.85;

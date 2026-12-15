@@ -11,11 +11,16 @@ const ids = [
 ];
 const slug = removeFileExtension(id);
 const posts = ids.includes(slug) ? await getSortedPostsList() : [];
-const byId = new Map(posts.filter(({ data }) => !data.draft && !data.password)
-	.map((post) => [removeFileExtension(post.id), post]));
+const byId = new Map(
+	posts
+		.filter(({ data }) => !data.draft && !data.password)
+		.map((post) => [removeFileExtension(post.id), post]),
+);
 const chapters = ids.flatMap((key) => {
 	const post = byId.get(key);
-	return post ? [{ key, title: post.data.title, href: getPostUrlBySlug(post.id) }] : [];
+	return post
+		? [{ key, title: post.data.title, href: getPostUrlBySlug(post.id) }]
+		: [];
 });
 const position = chapters.findIndex((chapter) => chapter.key === slug);
 ---

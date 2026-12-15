@@ -53,8 +53,8 @@ const sealed = entry.data.password === "sealed:v1";
 const repeatsTitle =
 	sealed || headings[0]?.text.replace(/#+\s*$/, "").trim() === entry.data.title;
 const showPostCover = Boolean(
-		!sealed &&
-	processedImage &&
+	!sealed &&
+		processedImage &&
 		coverImageConfig.enableInPost &&
 		!entry.body?.includes(`](${processedImage})`),
 );
