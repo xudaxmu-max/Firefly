@@ -1,0 +1,71 @@
+---
+import type { CollectionEntry } from "astro:content";
+import VisitorOverview from "@/components/analytics/VisitorOverview.astro";
+import FluidGlass from "@/components/effects/FluidGlass.astro";
+import VaporType from "@/components/effects/VaporType.astro";
+import AlbumRail from "@/components/features/AlbumRail.astro";
+import Calendar from "@/components/widget/Calendar.astro";
+import FlexCarousel from "./FlexCarousel.astro";
+import ReceiptPrinter from "./ReceiptPrinter.astro";
+import WritingCard from "./WritingCard.astro";
+
+interface Props {
+	posts: CollectionEntry<"posts">[];
+}
+
+const { posts } = Astro.props;
+const effects = ["masked", "split", "blur", "split", "blur"] as const;
+const latest = posts.filter(({ data }) => !data.draft).slice(0, effects.length);
+---
+
+<section id="home-feed" aria-label="近期活跃度与文章" class:list={{ pair: latest.length === 2 || latest.length === 4 }}>
+	<VaporType />
+	<div class="activity-row">
+		<Calendar class="home-calendar" compact />
+		<AlbumRail />
+		<ReceiptPrinter />
+	</div>
+	{latest.length ? latest.map((entry, index) => (
+		<WritingCard entry={entry} effect={effects[index]} />
+	)) : (
+		<p>暂无公开文章</p>
+	)}
+</section>
+<FlexCarousel />
+<VisitorOverview />
+<FluidGlass />
+
+<style>
+	#home-feed {
+		--feed-radius: clamp(1.25rem, 1.65vw, 2rem);
+		display: grid;
+		gap: clamp(1rem, 1.55vw, 1.875rem);
+	}
+	.activity-row {
+		display: grid;
+		grid-column: 1 / -1;
+		gap: inherit;
+		align-items: center;
+	}
+	.activity-row > :global(.home-calendar) {
+		min-width: 0;
+		width: min(100%, 32rem);
+		justify-self: center;
+	}
+	@media (min-width: 64rem) {
+		#home-feed { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+		.activity-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1.16fr) minmax(0, 1fr); }
+		#home-feed > :global(article) {
+			grid-column: span 2;
+			min-height: clamp(16rem, 20.5vw, 24rem);
+		}
+		#home-feed > :global(article:nth-of-type(n+4)),
+		#home-feed.pair > :global(article) {
+			grid-column: span 3;
+		}
+		#home-feed > :global(article:only-of-type),
+		p {
+			grid-column: 1 / -1;
+		}
+	}
+</style>

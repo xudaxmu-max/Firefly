@@ -19,9 +19,12 @@ export let siteTitle: string;
 export let avatar: string | null = null;
 export let avatarSelector: string | null = null;
 
-let showModal = false;
+let dialog: HTMLDialogElement;
 let posterImage: string | null = null;
 let generating = false;
+let copied = false;
+let copyFailed = false;
+let copyTimer: ReturnType<typeof setTimeout>;
 let themeColor = "#558e88"; // Default blue
 const headerTextColor = "#1f2937"; // 站点名称与 Logo 颜色
 
@@ -37,6 +40,8 @@ onMount(() => {
 	if (computedColor) {
 		themeColor = computedColor;
 	}
+
+	return () => clearTimeout(copyTimer);
 });
 
 function loadImage(src: string): Promise<HTMLImageElement | null> {
@@ -208,8 +213,10 @@ function drawRoundedRect(
 }
 
 async function generatePoster() {
-	showModal = true;
-	if (posterImage) return;
+	dialog.showModal();
+	copied = false;
+	copyFailed = false;
+	if (posterImage || generating) return;
 
 	generating = true;
 	try {
@@ -578,9 +585,9 @@ async function generatePoster() {
 
 		// Finalize
 		posterImage = canvas.toDataURL("image/png");
-		generating = false;
 	} catch (error) {
 		console.error("Failed to generate poster:", error);
+	} finally {
 		generating = false;
 	}
 }
@@ -594,84 +601,149 @@ function downloadPoster() {
 	}
 }
 
-function closeModal() {
-	showModal = false;
-}
-
-let copied = false;
-function copyLink() {
-	navigator.clipboard.writeText(url);
-	copied = true;
-	setTimeout(() => {
+async function copyLink() {
+	clearTimeout(copyTimer);
+	try {
+		await navigator.clipboard.writeText(url);
+		copied = true;
+		copyFailed = false;
+		copyTimer = setTimeout(() => {
+			copied = false;
+		}, 2000);
+	} catch {
 		copied = false;
-	}, 2000);
-}
-
-function portal(node: HTMLElement) {
-	document.body.appendChild(node);
-	return {
-		destroy() {
-			if (node.parentNode) {
-				node.parentNode.removeChild(node);
-			}
-		},
-	};
+		copyFailed = true;
+	}
 }
 </script>
 
-<!-- Trigger Button -->
-<button 
-  class="btn-regular rounded-lg h-12 px-6 gap-2 hover:scale-105 active:scale-95 whitespace-nowrap"
-  on:click={generatePoster}
-  aria-label="Generate Share Poster"
->
-  <Icon icon="material-symbols:share" />
-  <span>{i18n(I18nKey.shareArticle)}</span>
+<button type="button" class="share-button" aria-haspopup="dialog" on:click={generatePoster}>
+	{i18n(I18nKey.shareArticle)}
 </button>
 
+<dialog
+	bind:this={dialog}
+	aria-label={i18n(I18nKey.shareArticle)}
+	on:pointerdown={(event) => { if (event.target === dialog) dialog.close(); }}
+>
+	<div class="share-sheet">
+		<div class="toolbar">
+			<strong>{i18n(I18nKey.shareOnSocial)}</strong>
+			<button
+				class="close"
+				type="button"
+				aria-label={i18n(I18nKey.announcementClose)}
+				on:click={() => dialog.close()}
+			>×</button>
+		</div>
+		{#if posterImage}
+			<img src={posterImage} alt={title} />
+		{:else if generating}
+			<p role="status">{i18n(I18nKey.generatingPoster)}</p>
+		{:else}
+			<p>{title}</p>
+		{/if}
+		{#if copyFailed}
+			<p role="alert">{i18n(I18nKey.rssCopyFailed)}</p>
+			<input aria-label={i18n(I18nKey.copyLink)} readonly value={url} on:focus={(event) => event.currentTarget.select()} />
+		{/if}
+		<div class="actions">
+			<button type="button" on:click={copyLink} aria-live="polite">
+				{#if copied}
+					<Icon icon="material-symbols:check" />
+					{i18n(I18nKey.copied)}
+				{:else}
+					<Icon icon="material-symbols:link" />
+					{i18n(I18nKey.copyLink)}
+				{/if}
+			</button>
+			<button type="button" on:click={downloadPoster} disabled={!posterImage}>
+				<Icon icon="material-symbols:download" />
+				{i18n(I18nKey.savePoster)}
+			</button>
+		</div>
+	</div>
+</dialog>
 
-
-<!-- Modal -->
-{#if showModal}
-  <!-- svelte-ignore a11y-click-events-have-key-events -->
-  <!-- svelte-ignore a11y-no-static-element-interactions -->
-  <div use:portal class="fixed inset-0 z-9999 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 transition-opacity" on:click={closeModal}>
-    <div class="bg-white dark:bg-gray-800 rounded-2xl max-w-[440px] w-full max-h-[90vh] overflow-y-auto flex flex-col shadow-2xl transform transition-all" on:click={(e) => e.stopPropagation()}>
-      
-      <div class="p-6 flex justify-center bg-gray-50 dark:bg-gray-900 min-h-[200px] items-center">
-        {#if posterImage}
-          <img src={posterImage} alt="Poster" class="max-w-full h-auto shadow-lg rounded-lg" />
-        {:else}
-           <div class="flex flex-col items-center gap-3">
-             <div class="w-8 h-8 border-2 border-gray-200 rounded-full animate-spin" style="border-top-color: {themeColor}"></div>
-             <span class="text-sm text-gray-500">{i18n(I18nKey.generatingPoster)}</span>
-           </div>
-        {/if}
-      </div>
-      
-      <div class="p-4 border-t border-gray-100 dark:border-gray-700 grid grid-cols-2 gap-3">
-        <button 
-          class="py-3 bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-200 rounded-xl font-medium hover:bg-gray-200 dark:hover:bg-gray-600 active:scale-[0.98] transition-all flex items-center justify-center gap-2"
-          on:click={copyLink}
-        >
-          {#if copied}
-            <Icon icon="material-symbols:check" />
-            <span>{i18n(I18nKey.copied)}</span>
-          {:else}
-            <Icon icon="material-symbols:link" />
-            <span>{i18n(I18nKey.copyLink)}</span>
-          {/if}
-        </button>
-        <button 
-          class="py-3 text-white rounded-xl font-medium active:scale-[0.98] transition-all flex items-center justify-center gap-2 shadow-lg disabled:opacity-50 disabled:cursor-not-allowed hover:brightness-90"
-          style="background-color: {themeColor};"
-          on:click={downloadPoster}
-          disabled={!posterImage}
-        >
-          <Icon icon="material-symbols:download" />
-          {i18n(I18nKey.savePoster)}
-        </button>
-      </div>
-    </div>
-  </div>
-{/if}
+<style>
+	button {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		gap: .5rem;
+		min-height: 2.75rem;
+		padding: .6rem 1.2rem;
+		border: 1px solid var(--hairline);
+		border-radius: 999px;
+		color: var(--ink);
+		font-weight: 500;
+		white-space: nowrap;
+		cursor: pointer;
+	}
+	button:enabled:is(:hover, :focus-visible) {
+		background: var(--ink);
+		color: var(--page-bg);
+	}
+	button:disabled {
+		cursor: default;
+		opacity: .45;
+	}
+	@media (prefers-reduced-motion: no-preference) {
+		button {
+			transition: color .2s, background-color .2s, transform .25s var(--spring);
+		}
+		button:enabled:active {
+			transform: scale(.94);
+		}
+	}
+	dialog {
+		width: min(27rem, 94vw);
+		max-height: 92dvh;
+		margin: auto;
+		padding: 0;
+		border: 1px solid var(--hairline);
+		border-radius: 1.4rem;
+		color: var(--ink);
+		background: var(--page-bg);
+		overscroll-behavior: contain;
+	}
+	dialog::backdrop {
+		background: rgb(0 0 0 / .5);
+		backdrop-filter: blur(6px);
+	}
+	.share-sheet {
+		display: grid;
+		gap: 1rem;
+		padding: 1rem;
+	}
+	.toolbar {
+		display: flex;
+		justify-content: space-between;
+		align-items: center;
+		padding-inline-start: .5rem;
+	}
+	.close {
+		width: 2.75rem;
+		padding: 0;
+		border: 0;
+		font-size: 1.5rem;
+	}
+	img {
+		width: 100%;
+		max-height: 64dvh;
+		object-fit: contain;
+		border-radius: .65rem;
+	}
+	p, input {
+		text-align: center;
+		overflow-wrap: anywhere;
+	}
+	.actions {
+		display: grid;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: .75rem;
+	}
+	.actions button {
+		padding-inline: .3rem;
+	}
+</style>

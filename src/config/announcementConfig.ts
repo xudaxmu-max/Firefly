@@ -1,11 +1,12 @@
 import type { AnnouncementConfig } from "../types/announcementConfig";
+import brand from "./brand.json";
 
 export const announcementConfig: AnnouncementConfig = {
 	// 公告标题
 	title: "公告",
 
 	// 公告内容
-	content: "欢迎来到 huazai666 的博客。",
+	content: `欢迎来到 ${brand.name} 的博客。`,
 
 	// 是否允许用户关闭公告
 	closable: true,

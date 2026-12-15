@@ -1,0 +1,223 @@
+---
+interface Props {
+	heading: string;
+	headingTag: "h1" | "h2";
+	showCount?: boolean;
+	railLabel?: string;
+	entriesId: string;
+	options?: { label: string; controls?: string }[];
+}
+const {
+	heading,
+	headingTag: Heading,
+	showCount = true,
+	railLabel,
+	entriesId,
+	options = [],
+} = Astro.props;
+---
+
+<div class:list={["shelf", { plain: !options.length }]}>
+	{options.length > 0 && (
+		<div class="rail" role="group" aria-label={railLabel}>
+			<div class="track">
+				{options.map(({ label, controls }) => (
+					<button type="button" aria-controls={controls ?? entriesId}>{label}</button>
+				))}
+			</div>
+		</div>
+	)}
+	<div class="journal">
+		<div class="toolbar">
+			<Heading class:list={{ "push-controls": !showCount }}>{heading}</Heading>
+			{showCount && <span class="shelf-count" aria-live="polite" aria-atomic="true"></span>}
+			<slot name="controls" />
+		</div>
+		<div class="entries" id={entriesId}>
+			<slot />
+		</div>
+	</div>
+</div>
+
+<style>
+	.shelf {
+		--paper: #f3efe9;
+		--rail: #fefefe;
+		--active: #f0ece6;
+		--sub: #776f67;
+		--inactive: #8a888e;
+		--edge: #29242213;
+		--step: 70px;
+		--dial: 58px;
+		min-width: 0;
+		width: 100%;
+		color: #292422;
+	}
+	:global(html.dark) .shelf {
+		--paper: #121215e8;
+		--rail: #26262a;
+		--active: #48484e;
+		--sub: #c1c1c6;
+		--inactive: #a1a1a9;
+		--edge: #ffffff17;
+		color: #f5f5f5;
+	}
+	.rail, .toolbar { display: none; }
+	:global([data-ready]) > .shelf {
+		display: grid;
+		grid-template-columns: clamp(84px, 6.4vw, 106px) minmax(0, 1fr);
+		min-height: clamp(420px, 48svh, 520px);
+		padding: 9px;
+		border-radius: 48px;
+		background: var(--paper);
+		border: 1px solid var(--edge);
+		backdrop-filter: blur(18px);
+	}
+	:global([data-ready]) > .shelf .rail {
+		display: block;
+		position: sticky;
+		top: 6rem;
+		max-height: max(21rem, calc(100svh - 8rem));
+		overflow: clip;
+		border-radius: 100px;
+		background: var(--rail);
+		border: 1px solid var(--edge);
+		user-select: none;
+		touch-action: pan-x pinch-zoom;
+		cursor: grab;
+	}
+	.rail::after {
+		content: "";
+		position: absolute;
+		inset: 0;
+		pointer-events: none;
+		background: linear-gradient(var(--rail), transparent 15% 85%, var(--rail));
+	}
+	.track {
+		position: absolute;
+		top: calc(50% - var(--dial) / 2);
+		width: 100%;
+		display: grid;
+		justify-items: center;
+		gap: calc(var(--step) - var(--dial));
+		transform: translateY(calc(var(--index) * var(--step) * -1 + var(--drag, 0px)));
+		transition: transform .4s cubic-bezier(.22, 1.15, .36, 1);
+	}
+	.rail[data-dragging] { cursor: grabbing; }
+	.rail[data-dragging] .track { transition: none; }
+	.track button:not([hidden]) {
+		display: grid;
+		place-items: center;
+		border-radius: 50%;
+		color: var(--inactive);
+		font-variant-numeric: tabular-nums;
+		width: var(--dial);
+		height: var(--dial);
+		font-size: 1.125rem;
+		font-weight: 650;
+		cursor: inherit;
+		transition: background-color .22s, color .22s, transform .28s var(--spring);
+	}
+	.track button[aria-pressed="true"] {
+		background: var(--active);
+		color: inherit;
+		transform: scale(1.18);
+	}
+	.track button:focus-visible { outline-offset: -2px !important; }
+	.track button:hover { color: inherit; }
+	.journal {
+		min-width: 0;
+		padding: clamp(1rem, 1.5vw, 1.75rem) clamp(1.25rem, 2vw, 2.25rem);
+	}
+	:global([data-ready]) > .shelf.plain {
+		display: block;
+		min-height: 0;
+		padding: 0;
+		border: 0;
+		background: transparent;
+		backdrop-filter: none;
+	}
+	.shelf.plain .journal { padding-inline: 0; }
+	:global([data-ready]) > .shelf .toolbar {
+		display: flex;
+		align-items: center;
+		gap: .6rem;
+	}
+	.toolbar :is(h1, h2) {
+		font-size: clamp(1.7rem, 2.2vw, 2.35rem);
+		font-weight: 700;
+		line-height: 1.2;
+		letter-spacing: -.025em;
+	}
+	.push-controls { margin-right: auto; }
+	.shelf-count {
+		margin-right: auto;
+		margin-left: .5rem;
+		font-size: .95rem;
+		color: var(--sub);
+		font-variant-numeric: tabular-nums;
+	}
+	:global([data-ready][data-collapsed]) > .shelf { display: block; min-height: 0; }
+	:global([data-ready][data-collapsed]) > .shelf :is(.rail, .entries) { display: none; }
+	.entries { container-type: inline-size; }
+	.entries :global(.shelf-grid:not([hidden])) {
+		display: grid;
+		grid-template-columns: repeat(4, minmax(0, 1fr));
+		gap: clamp(1.3rem, 2.2vw, 2.25rem) clamp(1rem, 1.6vw, 2rem);
+		margin-top: clamp(1.25rem, 1.8vw, 2rem);
+	}
+	@container (min-width: 65rem) {
+		.entries :global(.shelf-grid:is([data-count="5"],[data-count="6"]):not([hidden])) {
+			grid-template-columns: repeat(3, minmax(0, 1fr));
+		}
+	}
+	@container (max-width: 65rem) {
+		.entries :global(.shelf-grid:not([hidden])) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+	}
+	@container (max-width: 46rem) {
+		.entries :global(.shelf-grid:not([hidden])) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+	}
+	@media (max-width: 48rem) {
+		:global([data-ready]) > .shelf {
+			grid-template-columns: minmax(0, 1fr);
+			grid-template-rows: 54px auto;
+			min-height: 0;
+			padding: 6px;
+			border-radius: 32px;
+			--step: 60px;
+			--dial: 40px;
+		}
+		:global([data-ready]) > .shelf .rail {
+			--horizontal: 1;
+			position: relative;
+			top: auto;
+			touch-action: pan-y pinch-zoom;
+		}
+		.rail::after {
+			background: linear-gradient(90deg, var(--rail), transparent 8% 92%, var(--rail));
+		}
+		.track {
+			left: calc(50% - var(--dial) / 2);
+			top: 0;
+			height: 100%;
+			width: max-content;
+			grid-auto-flow: column;
+			align-items: center;
+			transform: translateX(calc(var(--index) * var(--step) * -1 + var(--drag, 0px)));
+		}
+		.track button:not([hidden]) { font-size: .85rem; }
+		.journal { padding: .85rem .55rem 1rem; }
+		:global([data-ready]) > .shelf .toolbar { gap: .3rem; flex-wrap: wrap; }
+		.toolbar :is(h1, h2) { font-size: 1.25rem; }
+		.shelf-count { font-size: .78rem; margin-left: .15rem; }
+		.entries :global(.shelf-grid:not([hidden])) { margin-top: 1rem; column-gap: .75rem; }
+	}
+	@media (max-width: 26rem) {
+		:global([data-ready]) > .shelf { --step: 50px; }
+		.toolbar :is(h1, h2) { font-size: 1.08rem; }
+		.shelf-count { font-size: .72rem; margin-left: 0; }
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.track, button { transition: none; }
+	}
+</style>

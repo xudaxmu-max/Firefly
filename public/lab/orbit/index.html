@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width,initial-scale=1">
+	<title>弦月</title>
+	<link rel="stylesheet" href="./orbit.css">
+	<script src="./orbit.js" defer></script>
+	<link rel="stylesheet" href="../back.css">
+</head>
+<body>
+	<canvas tabindex="0"
+		aria-label="弦月，拖动或用方向键旋转，Home 复位，空格暂停或继续，回车换形"
+		aria-keyshortcuts="ArrowUp ArrowDown ArrowLeft ArrowRight Home Space Enter">
+		弦月需要浏览器支持 Canvas。
+	</canvas>
+	<a class="back" href="../../projects/" aria-label="返回实验室">实验室</a>
+	<fieldset class="controls" aria-label="作品控制">
+		<button type="button" id="motion" aria-label="暂停" title="暂停">
+			<svg viewBox="0 0 24 24" aria-hidden="true">
+				<path class="pause" d="M8 5v14M16 5v14" />
+				<path class="play" d="m7 4 13 8-13 8Z" />
+			</svg>
+		</button>
+		<button type="button" id="shape" aria-label="换形" title="换形">
+			<svg viewBox="0 0 24 24" aria-hidden="true">
+				<ellipse cx="12" cy="12" rx="10.4" ry="4.8" transform="rotate(-42 12 12)" />
+				<ellipse cx="12" cy="12" rx="10.4" ry="4.8" transform="rotate(42 12 12)" />
+			</svg>
+		</button>
+	</fieldset>
+	<output aria-live="polite"></output>
+</body>
+</html>

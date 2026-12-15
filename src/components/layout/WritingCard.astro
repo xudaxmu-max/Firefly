@@ -1,0 +1,272 @@
+---
+import type { CollectionEntry } from "astro:content";
+import type { ComponentProps } from "astro/types";
+import { Icon } from "astro-icon/components";
+import { profileConfig } from "@/config";
+import {
+	formatDateI18n,
+	formatDateTimeToYYYYMMDDHHmm,
+} from "@/utils/date-utils";
+import { getPostUrlBySlug } from "@/utils/url-utils";
+import CoverTitle from "./CoverTitle.astro";
+import WritingCover from "./WritingCover.astro";
+
+interface Props {
+	entry: CollectionEntry<"posts">;
+	effect?: ComponentProps<typeof CoverTitle>["effect"];
+}
+
+const { entry, effect } = Astro.props;
+const latest = Boolean(effect);
+const { title, published, category, tags } = entry.data;
+const date = latest
+	? formatDateTimeToYYYYMMDDHHmm(published).slice(0, 10).replaceAll("-", ".")
+	: formatDateI18n(published);
+---
+
+<article class:list={["archive-post", { latest }]} data-tags={JSON.stringify(tags)} data-category={category}>
+	<a href={getPostUrlBySlug(entry.id)} aria-label={entry.data.password ? `${title}，需要密码` : title}>
+		<cover-print class="frame" aria-hidden="true">
+			<WritingCover {entry} {latest} />
+			<span class="imprint">
+				{profileConfig.name === "XUDA" ? (
+					<svg viewBox="0 0 92 24" fill="currentColor">
+						<path d="M0 1h7.6l16.6 22h-7.6zM0 23l8-10.5 3.7 5-4.2 5.5z"/>
+						<path fill="#c9cacf" d="M12.6 6.5 16.8 1h7.5l-8 10.5Z"/>
+						<path d="M26 2h5.6v11.5a4.5 4.5 0 0 0 9 0V2H46v11.7c0 5.8-4 9-10 9s-10-3.2-10-9Z"/>
+						<path fill-rule="evenodd" d="M50 2h8c7.6 0 11.6 3.9 11.6 10S65.6 22 58 22h-8zm5.5 4.8v10.4H58c4 0 6-1.9 6-5.2s-2-5.2-6-5.2Z"/>
+						<path d="M69 22 77.6 2h5.8L92 22h-6L80.5 8.3 75 22Z"/>
+					</svg>
+				) : profileConfig.name}
+			</span>
+			{entry.data.password && <span class="locked"><Icon name="material-symbols:lock-rounded" is:inline /></span>}
+		</cover-print>
+		<div class="caption">
+			{effect ? <CoverTitle {title} {effect} /> : <h3 class="title">{title}</h3>}
+			<time datetime={published.toISOString()}>{date}</time>
+		</div>
+	</a>
+</article>
+
+<script>
+	class CoverPrint extends HTMLElement {
+		connectedCallback() {
+			const image = this.querySelector("img");
+			if (image) {
+				const fit = () => this.classList.toggle("panoramic", image.naturalWidth > image.naturalHeight * 3);
+				if (image.complete) fit();
+				else image.addEventListener("load", fit, { once: true });
+			}
+			const tilt = matchMedia("(hover: hover) and (prefers-reduced-motion: no-preference)");
+			this.onpointermove = (event) => {
+				if (!tilt.matches) return;
+				const bounds = this.getBoundingClientRect();
+				const x = (event.clientX - bounds.left) / bounds.width;
+				const y = (event.clientY - bounds.top) / bounds.height;
+				this.style.setProperty("--rx", `${(0.5 - y) * 10}deg`);
+				this.style.setProperty("--ry", `${(x - 0.5) * 11}deg`);
+				this.style.setProperty("--light", `${x * 100}% ${y * 100}%`);
+			};
+			this.onpointerleave = () => {
+				this.style.removeProperty("--rx");
+				this.style.removeProperty("--ry");
+			};
+		}
+	}
+	if (!customElements.get("cover-print")) customElements.define("cover-print", CoverPrint);
+</script>
+
+<style>
+	article { min-width: 0; }
+	a {
+		display: flex;
+		height: 100%;
+		flex-direction: column;
+		align-items: flex-start;
+		color: inherit;
+		text-decoration: none;
+		border-radius: 1rem;
+	}
+	.frame {
+		width: 100%;
+		aspect-ratio: 16 / 9;
+		border-radius: clamp(16px, 1.45vw, 24px);
+		overflow: hidden;
+		isolation: isolate;
+		position: relative;
+		outline: 1px solid #ffffff26;
+		outline-offset: -1px;
+		transition: transform .55s var(--spring), box-shadow .42s;
+	}
+	.frame::after {
+		content: "";
+		position: absolute;
+		inset: 0;
+		pointer-events: none;
+		background: radial-gradient(ellipse at var(--light, 50% 50%), #fff4, transparent 60%);
+		opacity: 0;
+		transition: opacity .4s;
+	}
+	@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+		article:not(.latest) .frame:hover {
+			transform: perspective(950px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)) scale(1.025);
+			transition-duration: .18s;
+			box-shadow: 0 20px 44px -14px #0008;
+		}
+		.frame:hover::after { opacity: 1; }
+	}
+	.caption { display: contents; }
+	.title {
+		margin-top: 1.25rem;
+		font-size: clamp(1.25rem, 1.56vw, 1.6rem);
+		font-weight: 650;
+		letter-spacing: -.025em;
+		line-height: 1.42;
+		overflow-wrap: anywhere;
+	}
+	time {
+		margin-top: .5rem;
+		color: var(--muted);
+		font-size: .875rem;
+		font-variant-numeric: tabular-nums;
+	}
+	.imprint, .locked {
+		display: grid;
+		place-items: center;
+		position: absolute;
+		top: var(--mark-inset, .75rem);
+		height: 2em;
+		background: linear-gradient(140deg, #242428cc, #08080bba);
+		color: white;
+		box-shadow: inset 0 0 0 1px #ffffff38, 0 2px 6px #0001;
+		backdrop-filter: blur(8px);
+		font: 700 .8rem/1 system-ui, sans-serif;
+		pointer-events: none;
+	}
+	.imprint {
+		left: var(--mark-inset, .75rem);
+		padding-inline: .62em;
+		border-radius: .66em;
+	}
+	.imprint svg { width: 3.85em; height: 1em; }
+	.locked {
+		right: var(--mark-inset, .75rem);
+		width: 2em;
+		border-radius: 50%;
+	}
+	.locked :global(svg) { width: 1.12em; height: 1.12em; }
+	.latest .frame { --mark-inset: var(--inset); }
+	@media (max-width: 48rem) {
+		.frame { --mark-inset: .5rem; }
+		.imprint, .locked { font-size: .65rem; }
+	}
+	.frame.panoramic :global(.cover img) {
+		object-fit: contain;
+		padding-inline: 7%;
+	}
+	.latest a {
+		--inset: clamp(1.25rem, 1.65vw, 2rem);
+		position: relative;
+		isolation: isolate;
+		overflow: hidden;
+		justify-content: flex-end;
+		border-radius: var(--feed-radius);
+		color: #fff;
+	}
+	.latest .frame {
+		position: absolute;
+		inset: 0;
+		aspect-ratio: auto;
+		border-radius: inherit;
+		outline: none;
+	}
+	.latest .frame.panoramic {
+		--art-glow: radial-gradient(ellipse 85% 120% at 55% 0%, #739cbf75, transparent);
+	}
+	.latest .frame.panoramic :global(.cover img) {
+		padding: 0 8% 12%;
+	}
+	.latest a::after {
+		content: "";
+		position: absolute;
+		inset: 0;
+		pointer-events: none;
+		border-radius: inherit;
+		z-index: 2;
+		border: 1px solid #ffffff30;
+		transition: border-color .35s;
+	}
+	.latest a:is(:hover, :focus-visible)::after { border-color: #ffffff80; }
+	.latest .caption {
+		position: relative;
+		pointer-events: none;
+		width: 100%;
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) max-content;
+		align-items: end;
+		column-gap: 1rem;
+		padding: 0 var(--inset) var(--inset);
+		z-index: 1;
+	}
+	/* 渐变随标题行数上移，浅色照片上也保留足够的对比度。 */
+	.latest .caption::before {
+		content: "";
+		position: absolute;
+		inset: -6rem 0 0;
+		z-index: -1;
+		background: linear-gradient(transparent, #0506099c 6rem, #050609ec);
+	}
+	.latest time {
+		position: relative;
+		margin: 0;
+		text-shadow: 0 1px 8px #0008;
+		color: #e1e1e6;
+		font-family: var(--font-jetbrains-mono, ui-monospace), "SFMono-Regular", Menlo, Consolas, monospace;
+		font-weight: 400;
+		font-size: clamp(.8125rem, .91vw, 1rem);
+		letter-spacing: -.02em;
+		line-height: 1.5;
+		padding-bottom: .125rem;
+	}
+	@media (min-width: 64rem) {
+		.latest:first-of-type {
+			--art-glow: radial-gradient(ellipse 75% 100% at 60% 0%, #ffb1918a, transparent);
+		}
+		.latest:nth-of-type(4) {
+			--art-glow: radial-gradient(ellipse 80% 105% at 45% 0%, #76dcc373, transparent);
+		}
+		.latest:nth-of-type(2) {
+			--art-glow: radial-gradient(ellipse 75% 100% at 40% 0%, #6dbbff85, transparent);
+		}
+		.latest:nth-of-type(3) {
+			--art-glow: radial-gradient(ellipse 80% 100% at 60% 0%, #b59aff80, transparent);
+		}
+	}
+	/* Text Type：逐位揭示日期，保持 time 内容和占位不变。 */
+	@media (min-width: 64rem) and (prefers-reduced-motion: no-preference) {
+		.latest a:is(:hover, :focus-visible) time {
+			animation: type-date .65s steps(10);
+		}
+		.latest a:is(:hover, :focus-visible) time::after {
+			content: "";
+			position: absolute;
+			top: 10%;
+			height: 1.12em;
+			width: 2px;
+			background: currentColor;
+			animation: caret .65s steps(10) forwards;
+		}
+	}
+	@keyframes type-date {
+		from { clip-path: inset(0 100% 0 0); }
+		to { clip-path: inset(0); }
+	}
+	@keyframes caret {
+		from { right: 100%; }
+		99% { opacity: 1; }
+		to { right: 0; opacity: 0; }
+	}
+	@media (max-width: 63.999rem) {
+		.latest a { aspect-ratio: 16 / 9; }
+	}
+</style>

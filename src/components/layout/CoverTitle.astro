@@ -1,0 +1,111 @@
+---
+interface Props {
+	title: string;
+	effect: "masked" | "split" | "blur";
+}
+
+const { title, effect } = Astro.props;
+const segmenter = new Intl.Segmenter("zh", {
+	granularity: effect === "split" ? "grapheme" : "word",
+});
+const words: string[] = [];
+for (const { segment } of segmenter.segment(title)) {
+	if (words.length && /^[，。！？：；、”）》」]/u.test(segment)) {
+		words[words.length - 1] += segment;
+	} else {
+		words.push(segment);
+	}
+}
+const stagger = Math.min(49, 430 / Math.max(words.length, 1));
+---
+
+<h2 class:list={["title", `title-${effect}`]} aria-label={title}>
+	{words.map((word, i) => (
+		<span aria-hidden="true" style={{ "--delay": `${Math.round(i * stagger)}ms`, "--phase": `-${i * .85}s` }}>{word}</span>
+	))}
+</h2>
+
+<style>
+	.title {
+		font-size: clamp(1.125rem, 1.42vw, 1.75rem);
+		line-height: 1.35;
+		font-weight: 700;
+		letter-spacing: -.02em;
+		text-wrap: balance;
+		overflow-wrap: anywhere;
+		text-shadow: 0 1px 8px #0009;
+	}
+	.title span {
+		display: inline-block;
+		max-width: 100%;
+		white-space: pre-wrap;
+		transform-origin: 50% 85%;
+	}
+	@media (min-width: 64rem) {
+		.title-masked {
+			font-size: clamp(1.2rem, 1.6vw, 2rem);
+			font-weight: 800;
+			letter-spacing: -.025em;
+			text-shadow: none;
+			filter: drop-shadow(0 .04em .17em #100f2480);
+		}
+		/* Masked Heading：让站内油画的纹理透过字形，避免遮盖真实封面。 */
+		@supports (background-clip: text) {
+			.title-masked span {
+				background-color: #b0acff;
+				background-image:
+					linear-gradient(125deg, #a2eeff, #aca1ff 28%, #ff97b2 55%, #ffc686 71%, #c6f7ff),
+					url("../../assets/images/coronation.webp");
+				background-size: 260% 230%, 9em auto;
+				background-position: 30% 50%, 50% 48%;
+				background-blend-mode: screen, normal;
+				background-clip: text;
+				color: transparent;
+			}
+		}
+	}
+	@media (min-width: 64rem) and (prefers-reduced-motion: no-preference) {
+		.title-masked span {
+			animation:
+				mask-in .78s cubic-bezier(.22, 1, .26, 1) calc(.08s + var(--delay)) backwards,
+				paint 7s ease-in-out var(--phase) infinite alternate;
+		}
+		.title-split span {
+			--enter: split-in .58s var(--spring) calc(.2s + var(--delay)) backwards;
+			animation: var(--enter);
+		}
+		.title-blur span {
+			--enter: focus-in .75s ease-out calc(.28s + var(--delay)) backwards;
+			animation: var(--enter);
+		}
+		:global(a:is(:hover, :focus-visible)) .title-split span {
+			animation: var(--enter), wave .52s ease-in-out var(--delay);
+		}
+		:global(a:is(:hover, :focus-visible)) .title-blur span {
+			animation: var(--enter), bloom .62s ease-in-out var(--delay);
+		}
+	}
+	@keyframes paint {
+		from { background-position: 0 40%, 30% 18%; }
+		to { background-position: 100% 60%, 70% 85%; }
+	}
+	@keyframes mask-in {
+		from { opacity: 0; transform: scale(.65) translateY(.5em); clip-path: inset(100% 0 0); }
+		to { opacity: 1; transform: none; clip-path: inset(0); }
+	}
+	@keyframes split-in {
+		from { transform: translateY(.85em) rotate(8deg); opacity: 0; }
+	}
+	@keyframes focus-in {
+		from { filter: blur(12px); opacity: 0; transform: translateY(-.35em); }
+	}
+	@keyframes wave {
+		45% { transform: translateY(-.24em) rotate(-4deg); color: #98eaff; }
+	}
+	@keyframes bloom {
+		40% { filter: blur(1.6px); transform: scale(1.1); color: #d7bcff; }
+	}
+	@media (forced-colors: active) {
+		.title-masked span { background: none; color: LinkText; }
+	}
+</style>

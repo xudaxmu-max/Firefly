@@ -6,27 +6,26 @@ import { url } from "@/utils/url-utils";
 
 const config = musicPlayerConfig;
 
-const localPlaylist =
-	config.mode === "local" && config.local?.playlist
-		? config.local.playlist.map((song) => {
-				const isFullUrl = (path: string) => /^https?:\/\//.test(path);
-				return {
-					name: song.name,
-					artist: song.artist,
-					url: isFullUrl(song.url) ? song.url : url(song.url),
-					pic: song.cover
-						? isFullUrl(song.cover)
-							? song.cover
-							: url(song.cover)
-						: undefined,
-					lrc: song.lrc
-						? isFullUrl(song.lrc)
-							? song.lrc
-							: url(song.lrc)
-						: undefined,
-				};
-			})
-		: [];
+const localPlaylist = config.local?.playlist
+	? config.local.playlist.map((song) => {
+			const isFullUrl = (path: string) => /^https?:\/\//.test(path);
+			return {
+				name: song.name,
+				artist: song.artist,
+				url: isFullUrl(song.url) ? song.url : url(song.url),
+				pic: song.cover
+					? isFullUrl(song.cover)
+						? song.cover
+						: url(song.cover)
+					: undefined,
+				lrc: song.lrc
+					? isFullUrl(song.lrc)
+						? song.lrc
+						: url(song.lrc)
+					: undefined,
+			};
+		})
+	: [];
 
 const managerConfigStr = JSON.stringify({
 	mode: config.mode,
@@ -102,21 +101,60 @@ const managerConfigStr = JSON.stringify({
     document.body.appendChild(audio);
     audio.pause(); // 确保不自动播放
 
+    // 音频和分析节点都跟随单例，切歌和 Swup 换页时不重复绑定音源。
+    var context, analyser;
+    function prepareSpectrum() {
+        if (!window.AudioContext) return;
+        try {
+            if (!context) {
+                if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+                context = new AudioContext();
+                context.addEventListener('statechange', connectSpectrum);
+            }
+            if (context.state === 'running') connectSpectrum();
+            else context.resume().catch(function () {});
+        } catch {
+            // 创建音频上下文失败时继续使用原生播放器。
+        }
+    }
+
+    function connectSpectrum() {
+        // 浏览器允许播放后才将原生输出交给 Web Audio，避免未激活时静音。
+        if (context.state !== 'running' || analyser) return;
+        try {
+            var meter = context.createAnalyser();
+            meter.fftSize = 2048;
+            meter.minDecibels = -88;
+            meter.maxDecibels = -12;
+            meter.smoothingTimeConstant = 0.45;
+            var source = context.createMediaElementSource(audio);
+            source.connect(context.destination);
+            source.connect(meter);
+            analyser = meter;
+            emit('fm:spectrum');
+        } catch {
+            context.removeEventListener('statechange', connectSpectrum);
+        }
+    }
+
     // ── State ────────────────────────────────────────────────
-    var loadVersion = 0; // incremented on each loadTrack to discard stale play() results
+    var loadVersion = 0;
+    var requestedPlay = false;
+    var volume = config.volume;
+    try {
+        var savedVolume = localStorage.getItem('music-player-volume');
+        if (savedVolume !== null && Number.isFinite(Number(savedVolume))) volume = Number(savedVolume);
+    } catch {}
     var state = {
         playlist: [],
         currentIndex: 0,
         isPlaying: false,
         playMode: 0, // 0: list, 1: one, 2: random
-        volume: localStorage.getItem('music-player-volume') !== null
-            ? parseFloat(localStorage.getItem('music-player-volume'))
-            : (config.volume || 0.7),
+        volume: Math.min(1, Math.max(0, volume)),
         isMuted: false,
         lyrics: [],
         currentLrcIndex: -1,
         initialized: false,
-        initializing: false,
         error: null
     };
 
@@ -132,13 +170,14 @@ const managerConfigStr = JSON.stringify({
 
     // ── Meting fetch ─────────────────────────────────────────
     async function fetchMetingData() {
-        if (!config.meting) return;
         var m = config.meting;
-        var apis = [m.api].concat(m.fallbackApis || []);
+        var apis = Array.from(new Set([m.api].concat(m.fallbackApis || [])));
 
         for (var i = 0; i < apis.length; i++) {
             var baseApi = apis[i];
             if (!baseApi) continue;
+            var controller = new AbortController();
+            var timer = setTimeout(() => controller.abort(), 2200);
             try {
                 var fetchUrl = baseApi
                     .replace(':server', m.server)
@@ -147,27 +186,34 @@ const managerConfigStr = JSON.stringify({
                     .replace(':r', Math.random());
                 if (m.auth) fetchUrl += '&auth=' + m.auth;
 
-                var res = await fetch(fetchUrl);
-                if (!res.ok) throw new Error('HTTP ' + res.status);
+                var res = await fetch(fetchUrl, { signal: controller.signal });
+                if (!res.ok) continue;
                 var data = await res.json();
+                if (!Array.isArray(data)) continue;
 
-                if (Array.isArray(data) && data.length > 0) {
-                    state.playlist = data.map(function (item) {
-                        return {
-                            name: item.title || item.name || 'Unknown',
-                            artist: item.author || item.artist || 'Unknown',
-                            url: item.url,
-                            pic: item.pic || item.cover || '',
-                            lrc: item.lrc
-                        };
-                    });
-                    return;
-                }
-            } catch (e) {
-                console.warn('Meting API failed for ' + baseApi, e);
+                var tracks = data.filter(function (item) {
+                    if (!item || typeof item.url !== 'string' || !item.url.trim()) return false;
+                    try {
+                        var source = new URL(item.url, document.baseURI);
+                        return source.protocol === 'https:' || source.protocol === 'http:';
+                    } catch { return false; }
+                }).map(function (item) {
+                    return {
+                        name: item.title || item.name || 'Unknown',
+                        artist: item.author || item.artist || 'Unknown',
+                        url: item.url.trim(),
+                        pic: item.pic || item.cover || '',
+                        lrc: typeof item.lrc === 'string' ? item.lrc : ''
+                    };
+                });
+                if (tracks.length) return tracks;
+            } catch {
+                // 超时、网络错误和异常响应均交给下一个源。
+            } finally {
+                clearTimeout(timer);
             }
         }
-        throw new Error('All Meting APIs failed');
+        return [];
     }
 
     // ── Lyrics ───────────────────────────────────────────────
@@ -189,10 +235,12 @@ const managerConfigStr = JSON.stringify({
             fetch(track.lrc)
                 .then(function (r) { return r.text(); })
                 .then(function (text) {
+                    if (track !== state.playlist[state.currentIndex]) return;
                     state.lyrics = parseLRC(text);
                     emit('fm:lyrics', { lyrics: state.lyrics, status: 'loaded' });
                 })
                 .catch(function () {
+                    if (track !== state.playlist[state.currentIndex]) return;
                     state.lyrics = [];
                     emit('fm:lyrics', { lyrics: [], status: 'failed' });
                 });
@@ -204,42 +252,56 @@ const managerConfigStr = JSON.stringify({
 
     var currentTrackUrls = [];
     var currentTrackUrlIndex = 0;
-    var errorSkipTimeout = null;
-
-    function tryPlayCurrentTrackUrl(autoPlay, ver) {
-        if (ver !== loadVersion) return;
-        var playUrl = currentTrackUrls[currentTrackUrlIndex];
-        audio.src = playUrl;
-
-        if (autoPlay) {
-            audio.play().then(function () {
-                if (ver !== loadVersion) return; // stale, discard
-                state.isPlaying = true;
-                state.error = null;
-                emit('fm:play-state', { isPlaying: true });
-            }).catch(function (e) {
-                if (ver !== loadVersion) return; // stale, discard
-                if (e.name === 'AbortError') return; // interrupted by new load
-                console.warn('Autoplay blocked:', e);
-            });
-        } else {
-            state.isPlaying = false;
-            emit('fm:play-state', { isPlaying: false });
+    // 只有用户明确请求播放或已在播放的曲目正常结束时才能继续播放。
+    function stopPlayback(failed) {
+        ++loadVersion;
+        requestedPlay = false;
+        audio.pause();
+        state.isPlaying = false;
+        emit('fm:play-state', { isPlaying: false });
+        if (failed) {
+            state.error = config.i18n.error;
+            emit('fm:error', { message: state.error });
         }
+    }
+
+    function startPlayback() {
+        var ver = ++loadVersion;
+        requestedPlay = true;
+        prepareSpectrum();
+        audio.play().then(function () {
+            if (ver !== loadVersion || !requestedPlay) return;
+            state.isPlaying = true;
+            state.error = null;
+            emit('fm:play-state', { isPlaying: true });
+        }).catch(function (error) {
+            if (ver !== loadVersion) return;
+            if (error.name === 'AbortError' || error.name === 'NotAllowedError') {
+                stopPlayback(false);
+                return;
+            }
+            tryNextSource();
+        });
+    }
+
+    function tryNextSource() {
+        if (!requestedPlay) return;
+        // 限定在同一首歌的备用地址内重试，耗尽后等待用户操作。
+        if (currentTrackUrlIndex + 1 >= currentTrackUrls.length) {
+            stopPlayback(true);
+            return;
+        }
+        audio.src = currentTrackUrls[++currentTrackUrlIndex];
+        startPlayback();
     }
 
     // ── Track loading ────────────────────────────────────────
     function loadTrack(index, autoPlay) {
-        if (index < 0 || index >= state.playlist.length) return;
+        if (!Number.isInteger(index) || !state.playlist[index]) return;
+        stopPlayback(false);
         state.currentIndex = index;
+        state.error = null;
         var track = state.playlist[index];
-        var ver = ++loadVersion;
-
-        if (errorSkipTimeout) {
-            clearTimeout(errorSkipTimeout);
-            errorSkipTimeout = null;
-        }
-
         currentTrackUrls = [track.url];
         currentTrackUrlIndex = 0;
 
@@ -250,41 +312,37 @@ const managerConfigStr = JSON.stringify({
                 var fallbackUrl = fallback
                     .replace(':server', matchServer[1])
                     .replace(':type', 'url')
-                    .replace(':id', matchId[1]);
+                    .replace(':id', matchId[1])
+                    .replace(':r', Math.random());
                 if (currentTrackUrls.indexOf(fallbackUrl) === -1) {
                     currentTrackUrls.push(fallbackUrl);
                 }
             });
         }
 
+        audio.src = currentTrackUrls[0];
         loadLyrics(track);
-
         emit('fm:track', { index: index, track: track, autoPlay: !!autoPlay });
-
-        tryPlayCurrentTrackUrl(autoPlay, ver);
+        if (autoPlay) startPlayback();
     }
 
     // ── Playback controls ────────────────────────────────────
     function togglePlay() {
-        if (audio.paused) {
-            audio.play().then(function () {
-                state.isPlaying = true;
-                emit('fm:play-state', { isPlaying: true });
-            }).catch(function (e) {
-                if (e.name === 'AbortError') return;
-                console.warn('Playback failed:', e);
-            });
+        if (!state.playlist.length) return;
+        if (requestedPlay || !audio.paused) {
+            stopPlayback(false);
+        } else if (audio.error || state.error) {
+            loadTrack(state.currentIndex, true);
         } else {
-            audio.pause();
-            state.isPlaying = false;
-            emit('fm:play-state', { isPlaying: false });
+            startPlayback();
         }
     }
 
     function playNext(auto) {
+        if (!state.playlist.length) return;
         if (state.playMode === 1 && auto) {
             audio.currentTime = 0;
-            audio.play();
+            startPlayback();
             return;
         }
         var nextIndex;
@@ -297,6 +355,7 @@ const managerConfigStr = JSON.stringify({
     }
 
     function playPrev() {
+        if (!state.playlist.length) return;
         var prevIndex;
         if (state.playMode === 2) {
             prevIndex = Math.floor(Math.random() * state.playlist.length);
@@ -321,7 +380,7 @@ const managerConfigStr = JSON.stringify({
         state.isMuted = false;
         audio.volume = val;
         audio.muted = false;
-        localStorage.setItem('music-player-volume', val.toString());
+        try { localStorage.setItem('music-player-volume', val.toString()); } catch {}
         emit('fm:volume', { volume: val, isMuted: false });
     }
 
@@ -379,87 +438,46 @@ const managerConfigStr = JSON.stringify({
     });
 
     audio.addEventListener('ended', function () {
-        playNext(true);
+        if (requestedPlay && state.isPlaying) playNext(true);
     });
 
     audio.addEventListener('error', function () {
-        var ver = loadVersion;
-        if (currentTrackUrlIndex < currentTrackUrls.length - 1) {
-            currentTrackUrlIndex++;
-            console.warn('Playback failed, trying fallback URL: ' + currentTrackUrls[currentTrackUrlIndex]);
-            tryPlayCurrentTrackUrl(true, ver);
-        } else {
-            state.error = 'Audio playback error';
-            emit('fm:error', { message: '播放失败，即将自动跳过...' });
-
-            if (errorSkipTimeout) clearTimeout(errorSkipTimeout);
-            errorSkipTimeout = setTimeout(function () {
-                if (ver === loadVersion) {
-                    playNext(true);
-                }
-            }, 2000);
-        }
+        if (audio.error) tryNextSource();
     });
 
-    // ── Init (idempotent) ────────────────────────────────────
-    async function init() {
-        if (state.initialized || state.initializing) return;
-        state.initializing = true;
+    // 播放器、首页与 Swup 重挂载共用同一次初始化。
+    var initTask;
+    function init() {
+        if (!initTask) initTask = Promise.resolve().then(initialize);
+        return initTask;
+    }
 
-        try {
-            if (config.mode === 'meting' && config.meting) {
-                await fetchMetingData();
-            } else if (config.mode === 'local') {
-                state.playlist = config.localPlaylist || [];
-            }
+    async function initialize() {
+        var tracks = config.mode === 'meting' && config.meting ? await fetchMetingData() : [];
+        state.playlist = tracks.length ? tracks : config.localPlaylist;
+        audio.volume = state.volume;
+        state.initialized = true;
 
-            if (state.playlist.length > 0) {
-                // Apply volume
-                audio.volume = state.volume;
+        emit('fm:init', {
+            playlist: state.playlist,
+            playMode: state.playMode,
+            volume: state.volume,
+            isMuted: state.isMuted
+        });
 
-                var startIndex = 0;
-                if (state.playMode === 2) {
-                    startIndex = Math.floor(Math.random() * state.playlist.length);
-                }
-
-                state.initialized = true;
-
-                emit('fm:init', {
-                    playlist: state.playlist,
-                    playMode: state.playMode,
-                    volume: state.volume,
-                    isMuted: state.isMuted
-                });
-
-                loadTrack(startIndex, false);
-            } else {
-                state.initialized = true;
-                emit('fm:init', {
-                    playlist: [],
-                    playMode: state.playMode,
-                    volume: state.volume,
-                    isMuted: state.isMuted
-                });
-                emit('fm:error', { message: config.i18n.noSongs });
-            }
-        } catch (e) {
-            console.error('Music Manager init error:', e);
-            state.initialized = true;
-            emit('fm:init', {
-                playlist: [],
-                playMode: state.playMode,
-                volume: state.volume,
-                isMuted: state.isMuted
-            });
-            emit('fm:error', { message: config.i18n.error });
-        } finally {
-            state.initializing = false;
+        if (state.playlist.length) {
+            var startIndex = state.playMode === 2 ? Math.floor(Math.random() * state.playlist.length) : 0;
+            loadTrack(startIndex, false);
+        } else {
+            state.error = config.i18n.noSongs;
+            emit('fm:error', { message: state.error });
         }
     }
 
     // ── Public API ───────────────────────────────────────────
     window.__fireflyMusic = {
         init: init,
+        getAnalyser: function () { return analyser; },
         getState: function () {
             var track = state.playlist[state.currentIndex] || null;
             return {

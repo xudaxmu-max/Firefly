@@ -1,0 +1,53 @@
+<glyph-stream aria-hidden="true">
+	<canvas hidden></canvas>
+</glyph-stream>
+
+<script>
+	import { mountGlyphStream } from "./GlyphStream";
+
+	class GlyphStream extends HTMLElement {
+		private stop?: () => void;
+
+		connectedCallback() {
+			const canvas = this.querySelector("canvas");
+			if (canvas && !this.stop) this.stop = mountGlyphStream(canvas);
+		}
+
+		disconnectedCallback() {
+			this.stop?.();
+			this.stop = undefined;
+		}
+	}
+
+	if (!customElements.get("glyph-stream")) {
+		customElements.define("glyph-stream", GlyphStream);
+	}
+</script>
+
+<style>
+	glyph-stream {
+		position: fixed;
+		inset: 0;
+		overflow: clip;
+		z-index: 95;
+		contain: strict;
+	}
+	glyph-stream, canvas {
+		pointer-events: none;
+		user-select: none;
+	}
+	canvas {
+		position: absolute;
+		inset: 0 auto auto 0;
+		max-width: none;
+	}
+	:global(body:has(#post-container)) canvas {
+		opacity: .72;
+	}
+	:global(body:has(dialog[open], [aria-modal="true"], .fancybox__container)) glyph-stream {
+		display: none;
+	}
+	@media (prefers-reduced-motion: reduce), (any-pointer: none) {
+		glyph-stream { display: none; }
+	}
+</style>

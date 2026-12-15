@@ -1,0 +1,187 @@
+---
+import { navBarConfig } from "@/config";
+---
+
+<button
+	type="button"
+	class="bubble-toggle"
+	aria-label="展开气泡菜单"
+	aria-haspopup="dialog"
+	aria-controls="bubble-menu"
+	aria-expanded="false"
+></button>
+<dialog id="bubble-menu" aria-label="气泡菜单">
+	<button type="button" class="bubble-close" aria-label="关闭气泡菜单"></button>
+	<div class="bubbles">
+		{navBarConfig.links.map((link, index) => (
+			<a
+				href={link.url}
+				aria-current={link.url === "/" ? "page" : undefined}
+				style={{ "--order": index }}
+			>
+				{link.name}
+			</a>
+		))}
+	</div>
+</dialog>
+
+<script>
+	const trigger = document.querySelector<HTMLButtonElement>(".bubble-toggle")!;
+	const dialog = document.querySelector<HTMLDialogElement>("#bubble-menu")!;
+	const closeBubbles = () => {
+		if (dialog.open) dialog.close();
+	};
+
+	trigger.addEventListener("click", () => {
+		// 让原生 dialog 在退出后还原焦点，兼容点击按钮不自动聚焦的平台。
+		trigger.focus({ preventScroll: true });
+		dialog.showModal();
+		trigger.setAttribute("aria-expanded", "true");
+	});
+	dialog.addEventListener("close", () => {
+		trigger.setAttribute("aria-expanded", "false");
+	});
+	// 整个遮罩、关闭键和六个链接都可以收起菜单，链接继续走站内导航。
+	dialog.addEventListener("click", closeBubbles);
+	dialog.addEventListener("keydown", (event) => {
+		// 先解除模态状态，再让快捷键冒泡给 DiscoverySearch。
+		if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k")
+			closeBubbles();
+	});
+	matchMedia("(min-width: 64rem)").addEventListener("change", closeBubbles);
+	document.addEventListener("swup:visit:start", closeBubbles);
+	document.addEventListener("swup:content:replace", closeBubbles);
+	window.addEventListener("pagehide", closeBubbles);
+</script>
+
+<style>
+	.bubble-toggle {
+		display: none;
+		position: relative;
+	}
+	@media (min-width: 64rem) {
+		:global(body:has(#home-feed)) .bubble-toggle {
+			display: grid;
+		}
+	}
+	button {
+		pointer-events: auto;
+		place-items: center;
+		width: var(--nav-height);
+		height: var(--nav-height);
+		padding: 0;
+		border: 0;
+		border-radius: 50%;
+		background: #fff;
+		color: #111217;
+		box-shadow: var(--nav-shadow);
+		cursor: pointer;
+		transition: transform .32s var(--spring);
+	}
+	button:hover { transform: scale(1.08); }
+	button:active { transform: scale(.93); }
+	button::before,
+	button::after {
+		content: "";
+		grid-area: 1 / 1;
+		width: 18px;
+		height: 2px;
+		border-radius: 9px;
+		background: currentColor;
+		transform: translateY(var(--offset));
+	}
+	button::before { --offset: -3px; --angle: 45deg; }
+	button::after { --offset: 3px; --angle: -45deg; }
+	.bubble-close {
+		position: fixed;
+		top: var(--nav-top);
+		right: var(--nav-inset);
+		z-index: 1;
+		display: grid;
+	}
+	.bubble-close::before,
+	.bubble-close::after {
+		transform: rotate(var(--angle));
+	}
+	:global(html:has(#bubble-menu[open])) {
+		overflow: hidden;
+	}
+	dialog {
+		position: fixed;
+		inset: 0;
+		width: 100%;
+		max-width: none;
+		height: 100dvh;
+		max-height: none;
+		padding: 0;
+		margin: 0;
+		pointer-events: auto;
+		border: none;
+		background: transparent;
+		overscroll-behavior: contain;
+	}
+	dialog[open] {
+		display: grid;
+		place-items: center;
+	}
+	dialog::backdrop {
+		background: rgb(5 6 10 / 75%);
+		backdrop-filter: blur(16px);
+	}
+	.bubbles {
+		display: grid;
+		width: min(87vw, 78rem, 160dvh);
+		grid-template-columns: repeat(3, minmax(0, 1fr));
+		gap: min(1.6vw, 26px) min(.65vw, 10px);
+	}
+	.bubbles a {
+		--tilt: -7deg;
+		--tint: #bb9cff;
+		display: grid;
+		place-items: center;
+		aspect-ratio: 1.62;
+		border-radius: 999px;
+		background: #fff;
+		color: #111217;
+		font-size: clamp(2rem, min(5.1vw, 10dvh), 5rem);
+		font-weight: 550;
+		text-decoration: none;
+		transform: rotate(var(--tilt));
+		transition: transform .4s var(--spring), background-color .18s;
+	}
+	.bubbles a:nth-child(2) { --tilt: 7deg; --tint: #84b7ff; }
+	.bubbles a:nth-child(3) { --tilt: 5deg; --tint: #97efd4; }
+	.bubbles a:nth-child(4) { --tilt: 6deg; --tint: #ff9988; }
+	.bubbles a:nth-child(5) { --tilt: -6deg; --tint: #a0deff; }
+	.bubbles a:nth-child(6) { --tilt: -4deg; --tint: #d7adff; }
+	.bubbles a:is(:hover, :focus-visible) {
+		background-color: var(--tint);
+		transform: rotate(0deg);
+	}
+	:is(a, button):focus-visible {
+		outline: 3px solid #749dff;
+		outline-offset: 4px;
+	}
+	@media (prefers-reduced-motion: no-preference) {
+		dialog[open] .bubble-close::before,
+		dialog[open] .bubble-close::after {
+			animation: cross .32s var(--spring);
+		}
+		dialog[open] .bubbles a {
+			animation: pop .58s cubic-bezier(.2, .74, .22, 1) calc(var(--order) * 55ms) backwards;
+		}
+		@keyframes cross {
+			from { transform: translateY(var(--offset)); }
+		}
+		@keyframes pop {
+			from { opacity: 0; scale: .1; translate: 0 36%; }
+			55% { opacity: 1; scale: 1.065; translate: 0 -2%; }
+			78% { scale: .972; }
+			to { scale: 1; translate: 0; }
+		}
+	}
+	@media (prefers-reduced-motion: reduce) {
+		button,
+		.bubbles a { transition: none; }
+	}
+</style>

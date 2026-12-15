@@ -1,8 +1,9 @@
 ---
 import fs from "node:fs";
 import path from "node:path";
+import LightDarkSwitch from "@/components/controls/LightDarkSwitch.svelte";
 import { footerConfig, profileConfig } from "@/config";
-import { url } from "@/utils/url-utils";
+import LogoLoop from "./LogoLoop.astro";
 
 const currentYear = new Date().getFullYear();
 
@@ -28,53 +29,88 @@ if (footerConfig.enable) {
 }
 ---
 
+<footer>
+	{customFooterHtml && <div set:html={customFooterHtml} />}
+	<div class="base">
+		<span>© <span id="copyright-year">{currentYear}</span> {profileConfig.name}</span>
+		<div class="home-logos"><LogoLoop /></div>
+		<div class="credits">
+			<span>Powered by <a href="https://astro.build">Astro</a> &amp; <a href="https://github.com/CuteLeaf/Firefly">Firefly</a></span>
+			<LightDarkSwitch client:load />
+		</div>
+	</div>
+</footer>
 
-<div
-  class="transition border-t border-black/10 dark:border-white/15 my-10 border-dashed mx-32"
->
-</div>
+<style>
+	footer {
+		margin-top: clamp(2rem, 4.5vw, 5rem);
+		padding-bottom: 1rem;
+		font-size: .94rem;
+		color: var(--muted);
+	}
+	a { color: inherit; line-height: 1.6; }
+	a:hover {
+		color: var(--ink);
+		text-decoration: underline;
+		text-underline-offset: .32em;
+	}
+	.base, .credits {
+		display: flex;
+		align-items: center;
+		flex-wrap: wrap;
+		gap: .75rem 1.6rem;
+	}
+	.base {
+		justify-content: space-between;
+		font-size: .875rem;
+		border-top: 1px solid var(--hairline);
+		padding-top: 1.5rem;
+	}
+	@media (max-width: 640px) {
+		.base { flex-direction: column-reverse; align-items: stretch; }
+		.credits { justify-content: space-between; gap: .4rem; }
+	}
 
-<div
-  class="transition border-dashed border-[oklch(85%_0.01_var(--hue))] dark:border-white/15 rounded-2xl mb-12 flex flex-col items-center justify-center px-6"
->
-  <div class="transition text-50 text-sm text-center wrap">
-    <div class="mb-2">
-      {customFooterHtml && <div set:html={customFooterHtml} />}
-    </div>
-    <div class="m-0.5 flex gap-2 justify-center flex-wrap">
-      &copy; <span id="copyright-year">{currentYear}</span>
-      {profileConfig.name}. All Rights Reserved.
-      <span aria-hidden="true">/</span>
-      <a
-        class="transition link text-(--primary) font-medium"
-        target="_blank"
-        href={url("rss.xml")}>RSS</a
-      >
-      <span aria-hidden="true">/</span>
-      <a
-        class="transition link text-(--primary) font-medium"
-        target="_blank"
-        href={url("sitemap-index.xml")}>Sitemap</a
-      >
-    </div>
-    <div class="m-0.5 flex gap-2 justify-center flex-wrap">
-      <span>Powered by</span>
-      <a
-        class="transition link text-(--primary) font-medium"
-        target="_blank"
-        href="https://astro.build">Astro</a
-      >
-      <span aria-hidden="true">&</span>
-      <a
-        class="transition link text-(--primary) font-medium"
-        target="_blank"
-        href="https://github.com/CuteLeaf/Firefly">Firefly</a
-      >
-    </div>
-    <!-- 
-      注意：请勿随意修改或删除 "Powered by Astro & Firefly" 部分，这是对开源项目的尊重和支持。
-      如果您需要在底部增加内容，请在src/config/footerConfig.ts中修改enable属性为true，然后编辑src/config/FooterConfig.html文件。
-      您可以随意在src/config/FooterConfig.html中随意添加自定义内容，不需要修改Footer.astro文件。
-    -->
-  </div>
-</div>
+	/* Swup 保留页脚，按当前主体切换首页和内页的排版。 */
+	.home-logos { display: none; }
+	:global(body:has(#home-feed)) footer {
+		margin-top: 0;
+		padding-top: .5rem;
+	}
+	:global(body:has(#home-feed)) .base {
+		display: grid;
+		grid-template-columns: auto minmax(0, 1fr) auto;
+		align-items: center;
+		gap: .5rem clamp(1rem, 2vw, 2rem);
+		border: 0;
+		padding: 0;
+	}
+	:global(body:has(#home-feed)) .home-logos {
+		display: block;
+		min-width: 0;
+		max-width: clamp(18.75rem, 29vw, 29rem);
+	}
+	@media (min-width: 64rem) and (prefers-reduced-motion: no-preference) {
+		@supports (animation-timeline: view()) {
+			:global(body:has(#home-feed)) .base > span,
+			:global(body:has(#home-feed)) .credits > span {
+				animation: resolve-text linear both;
+				animation-timeline: view();
+				animation-range: entry 0% entry 95%;
+			}
+		}
+	}
+	@keyframes resolve-text {
+		from { opacity: .35; filter: blur(4px); }
+		to { opacity: 1; filter: none; }
+	}
+	@media (max-width: 50rem) {
+		:global(body:has(#home-feed)) .base {
+			grid-template-columns: auto minmax(0, 1fr);
+		}
+		:global(body:has(#home-feed)) .credits {
+			grid-column: 1 / -1;
+			justify-content: space-between;
+		}
+	}
+</style>

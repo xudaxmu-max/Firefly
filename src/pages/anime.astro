@@ -1,7 +1,7 @@
 ---
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { Icon } from "astro-icon/components";
+import JournalShelf from "@/components/controls/JournalShelf.astro";
 import AnimeGrid from "@/components/pages/anime/AnimeGrid.svelte";
 import { siteConfig } from "@/config";
 import follows from "@/data/bilibili-follows.json";
@@ -53,6 +53,10 @@ interface BilibiliItem {
 	brief?: string;
 	season_id: number;
 	new_ep?: { index_show?: string };
+	index_show?: string;
+	is_started?: number | boolean;
+	is_finish?: number | boolean;
+	publish?: { pub_time?: string; is_started?: number; is_finish?: number };
 }
 
 // ============ 数据获取 ============
@@ -77,7 +81,6 @@ function readTmdbLocalCache(): TmdbItem[] {
 let tmdbItems: TmdbItem[] = [];
 if (TMDB_API_KEY && TMDB_LIST_ID) {
 	try {
-		console.log(`[Anime] Fetching TMDB list: ${TMDB_LIST_ID}...`);
 		const firstResponse = await fetch(
 			`https://api.themoviedb.org/3/list/${TMDB_LIST_ID}?api_key=${TMDB_API_KEY}&language=zh-CN&page=1`,
 		);
@@ -123,7 +126,6 @@ if (TMDB_API_KEY && TMDB_LIST_ID) {
 let bilibiliItems: BilibiliItem[] = [];
 if (BILIBILI_UID) {
 	try {
-		console.log(`[Anime] Fetching Bilibili list for UID: ${BILIBILI_UID}...`);
 		const ps = 30;
 
 		/** 获取指定类型的全部追番数据 */
@@ -135,7 +137,8 @@ if (BILIBILI_UID) {
 			);
 			const firstJson = await firstRes.json();
 			if (firstJson.code === -403 || firstJson.code === 53013) return items;
-			if (firstJson.code !== 0) throw new Error(`Bilibili API: ${firstJson.code}`);
+			if (firstJson.code !== 0)
+				throw new Error(`Bilibili API: ${firstJson.code}`);
 			if (!firstJson.data?.list?.length) return items;
 
 			items.push(...firstJson.data.list);
@@ -165,8 +168,12 @@ if (BILIBILI_UID) {
 
 		// 并发获取追番和追剧
 		const [animeItems, dramaItems] = await Promise.all([
-			fetchBilibiliByType(1).catch(() => BILIBILI_UID === follows.uid ? follows.anime : []),
-			fetchBilibiliByType(2).catch(() => BILIBILI_UID === follows.uid ? follows.drama : []),
+			fetchBilibiliByType(1).catch(() =>
+				BILIBILI_UID === follows.uid ? follows.anime : [],
+			),
+			fetchBilibiliByType(2).catch(() =>
+				BILIBILI_UID === follows.uid ? follows.drama : [],
+			),
 		]);
 		bilibiliItems = [...animeItems, ...dramaItems];
 		console.log(
@@ -177,176 +184,185 @@ if (BILIBILI_UID) {
 	}
 }
 
-// ============ 数据标准化 ============
+const isConfigured = !!(BILIBILI_UID || (TMDB_API_KEY && TMDB_LIST_ID));
+const today = new Date().toISOString().slice(0, 10);
+const typeLabels: Record<number, I18nKey> = {
+	1: I18nKey.animeTypeAnime,
+	2: I18nKey.animeTypeMovie,
+	3: I18nKey.animeTypeDocumentary,
+	4: I18nKey.animeTypeChinese,
+	5: I18nKey.animeTypeDrama,
+	7: I18nKey.animeTypeConcert,
+};
 
-// 标准化 TMDB 数据
-let animeList: StandardizedAnime[] = tmdbItems.map((anime) => {
-	const title = anime.title || anime.name || "";
-	const originalTitle = anime.original_title || anime.original_name || "";
-	const date = anime.release_date || anime.first_air_date || "";
-	const type = anime.media_type || "tv";
+// 只判断节目播出状态。精简版离线数据可能只保留了更新文案。
+function airing(
+	item: BilibiliItem,
+	status: string,
+	date: string,
+): StandardizedAnime["airing"] {
+	const finished = Number(item.is_finish ?? item.publish?.is_finish);
+	const started = Number(item.is_started ?? item.publish?.is_started);
+	if (finished === 1) return "完结";
+	if (started === 0) return "待播";
+	if (/已完结|全\s*\d+\s*[话集期]|更新完毕/.test(status)) return "完结";
+	if (/即将开播|尚未开播|敬请期待|即将上映/.test(status)) return "待播";
+	if (/更新至|连载中/.test(status) || (started === 1 && finished === 0))
+		return "连载";
+	if (date && date > today) return "待播";
+}
 
+const bilibili = bilibiliItems.map((item): StandardizedAnime => {
+	const epStatus = (item.new_ep?.index_show || item.index_show || "").trim();
+	const date =
+		(item.publish?.pub_time || epStatus).match(/^\d{4}-\d{2}-\d{2}/)?.[0] ?? "";
+	const kind = item.season_type || 1;
 	return {
-		id: anime.id,
-		title,
-		originalTitle,
-		poster: anime.poster_path ? TMDB_IMG + anime.poster_path : null,
-		type: type as "tv" | "movie",
-		season_type: type === "movie" ? 2 : 1,
-		source: "tmdb",
-		rating: anime.vote_average || 0,
+		id: item.media_id,
+		title: item.title,
+		originalTitle: item.title,
+		poster: item.cover?.replace(/^http:/, "https:") || null,
+		type: kind === 2 ? "movie" : "tv",
+		season_type: kind,
+		category:
+			item.season_type_name ||
+			(typeLabels[kind] ? i18n(typeLabels[kind]) : "其他"),
+		airing: airing(item, epStatus, date),
+		source: "bilibili",
+		rating: Number(item.rating?.score) || 0,
 		date,
-		overview: anime.overview || "",
-		link: `https://www.themoviedb.org/${type}/${anime.id}`,
+		overview: item.evaluate || item.brief || "",
+		link: `https://www.bilibili.com/bangumi/play/ss${item.season_id}`,
+		epStatus,
+	};
+});
+const tmdb = tmdbItems.map((item): StandardizedAnime => {
+	const type = item.media_type === "movie" ? "movie" : "tv";
+	const date = item.release_date || item.first_air_date || "";
+	return {
+		id: item.id,
+		title: item.title || item.name || "",
+		originalTitle: item.original_title || item.original_name || "",
+		poster: item.poster_path ? TMDB_IMG + item.poster_path : null,
+		type,
+		season_type: type === "movie" ? 2 : 1,
+		category: type === "movie" ? i18n(I18nKey.animeTypeMovie) : "剧集",
+		airing: date > today ? "待播" : undefined,
+		source: "tmdb",
+		rating: Number(item.vote_average) || 0,
+		date,
+		overview: item.overview || "",
+		link: `https://www.themoviedb.org/${type}/${item.id}`,
 		epStatus: undefined,
 	};
 });
 
-// 标准化 Bilibili 数据并合并
-if (bilibiliItems.length > 0) {
-	const bilibiliMapped: StandardizedAnime[] = bilibiliItems.map((item) => ({
-		id: item.media_id,
-		title: item.title,
-		originalTitle: item.title,
-		poster: item.cover ? item.cover.replace("http://", "https://") : null,
-		// season_type: 1=番剧, 2=电影, 3=纪录片, 4=国创, 5=电视剧
-		type: item.season_type === 2 ? ("movie" as const) : ("tv" as const),
-		season_type: item.season_type || 1,
-		source: "bilibili" as const,
-		rating: item.rating?.score || 0,
-		date: "",
-		overview: item.evaluate || item.brief || "",
-		link: `https://www.bilibili.com/bangumi/play/ss${item.season_id}`,
-		epStatus: item.new_ep?.index_show || "",
-	}));
-
-	// 去重：Bilibili 优先（带进度信息）
-	const bilibiliTitles = new Set(bilibiliMapped.map((item) => item.title));
-	animeList = animeList.filter((item) => !bilibiliTitles.has(item.title));
-	animeList = [...animeList, ...bilibiliMapped];
+// 同名时沿用 B 站的更新信息。不同来源或不同媒体类型可能共用同一个数字 ID。
+const titles = new Set(bilibili.map((item) => item.title));
+const merged = [...tmdb.filter((item) => !titles.has(item.title)), ...bilibili];
+const items = Array.from(
+	new Map(merged.map((item) => [item.link, item])).values(),
+);
+const categories = [...new Set(items.map((item) => item.category))];
+const sorts = [
+	["rating-desc", i18n(I18nKey.animeRatingDesc)],
+	["rating-asc", i18n(I18nKey.animeRatingAsc)],
+	["date-desc", i18n(I18nKey.animeDateDesc)],
+	["date-asc", i18n(I18nKey.animeDateAsc)],
+];
+function average(list: StandardizedAnime[]) {
+	const rated = list.filter((item) => item.rating > 0);
+	return rated.length
+		? (
+				rated.reduce((total, item) => total + item.rating, 0) / rated.length
+			).toFixed(1)
+		: "";
 }
-
-// 统计数据
-const totalCount = animeList.length;
-const tmdbAverageRating =
-	tmdbItems.length > 0
-		? (
-				tmdbItems.reduce(
-					(sum, item) => sum + (Number(item.vote_average) || 0),
-					0,
-				) / tmdbItems.length
-			).toFixed(1)
-		: "0.0";
-
-const bilibiliAverageRating =
-	bilibiliItems.length > 0
-		? (
-				bilibiliItems.reduce(
-					(sum, item) => sum + (Number(item.rating?.score) || 0),
-					0,
-				) / bilibiliItems.length
-			).toFixed(1)
-		: "0.0";
-
-const isConfigured = !!(BILIBILI_UID || (TMDB_API_KEY && TMDB_LIST_ID));
+const summaries = [
+	[i18n(I18nKey.animeBilibiliAvg), average(bilibili)],
+	[i18n(I18nKey.animeTmdbAvg), average(tmdb)],
+].filter(([, score]) => score);
 ---
 
-<MainGridLayout title={i18n(I18nKey.anime)} description={i18n(I18nKey.animeSubtitle)}>
-  <div class="flex w-full rounded-(--radius-large) overflow-hidden relative min-h-32">
-    <div class="card-base z-10 px-4 sm:px-6 md:px-9 py-4 sm:py-6 relative w-full">
-      <!-- 页面标题 -->
-      <div class="relative w-full mb-8">
-        <div class="mb-6">
-          <div class="flex items-center gap-3 mb-3">
-            <div class="h-8 w-8 rounded-lg bg-(--primary) flex items-center justify-center text-white dark:text-black/70">
-              <Icon is:inline name="material-symbols:live-tv" class="text-[1.5rem]"></Icon>
-            </div>
-            <div class="text-3xl font-bold text-neutral-900 dark:text-neutral-100">
-              {i18n(I18nKey.anime)}
-            </div>
-          </div>
-          <p class="text-base text-neutral-600 dark:text-neutral-400 leading-relaxed">
-            {i18n(I18nKey.animeSubtitle)}
-          </p>
-          <p class="text-xs text-neutral-500 dark:text-neutral-500 mt-2">
-            {i18n(I18nKey.animeLastUpdated)} {buildTime}
-          </p>
-        </div>
-
-        {!isConfigured ? (
-          /* 未配置提示 */
-          <div class="text-center py-16">
-            <div class="inline-flex items-center justify-center w-16 h-16 bg-(--btn-regular-bg) rounded-full mb-6 border border-(--line-divider)">
-              <Icon is:inline name="material-symbols:settings" class="text-[2rem] text-(--btn-content)" />
-            </div>
-            <h2 class="text-xl font-semibold text-black/80 dark:text-white/80 mb-3">
-              {i18n(I18nKey.animeNotConfigured)}
-            </h2>
-            <p class="text-black/60 dark:text-white/60 mb-4 max-w-md mx-auto">
-              {i18n(I18nKey.animeNotConfiguredDesc)}
-            </p>
-          </div>
-        ) : (
-          <>
-            <!-- 统计卡片 -->
-            <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 mb-6">
-              <div class="bg-(--card-bg) rounded-xl p-3 sm:p-4 border border-(--line-divider)">
-                <div class="flex items-center gap-2 sm:gap-3">
-                  <div class="h-8 w-8 sm:h-10 sm:w-10 rounded-lg bg-(--primary)/10 flex items-center justify-center shrink-0">
-                    <Icon is:inline name="material-symbols:movie-filter" class="text-[1rem] sm:text-[1.25rem] text-(--primary)" />
-                  </div>
-                  <div class="min-w-0">
-                    <div class="text-[10px] sm:text-xs text-neutral-500 dark:text-neutral-400">{i18n(I18nKey.animeTotal)}</div>
-                    <div class="text-lg sm:text-2xl font-bold text-neutral-900 dark:text-neutral-100">{totalCount}</div>
-                  </div>
-                </div>
-              </div>
-              <div class="bg-(--card-bg) rounded-xl p-3 sm:p-4 border border-(--line-divider)">
-                <div class="flex items-center gap-2 sm:gap-3">
-                  <div class="h-8 w-8 sm:h-10 sm:w-10 rounded-lg bg-pink-500/10 flex items-center justify-center shrink-0">
-                    <Icon is:inline name="material-symbols:favorite" class="text-[1rem] sm:text-[1.25rem] text-pink-500" />
-                  </div>
-                  <div class="min-w-0">
-                    <div class="text-[10px] sm:text-xs text-neutral-500 dark:text-neutral-400">{i18n(I18nKey.animeBilibiliAvg)}</div>
-                    <div class="text-lg sm:text-2xl font-bold text-neutral-900 dark:text-neutral-100">{bilibiliAverageRating}</div>
-                  </div>
-                </div>
-              </div>
-              <div class="bg-(--card-bg) rounded-xl p-3 sm:p-4 border border-(--line-divider)">
-                <div class="flex items-center gap-2 sm:gap-3">
-                  <div class="h-8 w-8 sm:h-10 sm:w-10 rounded-lg bg-yellow-500/10 flex items-center justify-center shrink-0">
-                    <Icon is:inline name="material-symbols:star" class="text-[1rem] sm:text-[1.25rem] text-yellow-500" />
-                  </div>
-                  <div class="min-w-0">
-                    <div class="text-[10px] sm:text-xs text-neutral-500 dark:text-neutral-400">{i18n(I18nKey.animeTmdbAvg)}</div>
-                    <div class="text-lg sm:text-2xl font-bold text-neutral-900 dark:text-neutral-100">{tmdbAverageRating}</div>
-                  </div>
-                </div>
-              </div>
-              <div class="bg-(--card-bg) rounded-xl p-3 sm:p-4 border border-(--line-divider)">
-                <div class="flex items-center gap-2 sm:gap-3">
-                  <div class="h-8 w-8 sm:h-10 sm:w-10 rounded-lg bg-emerald-500/10 flex items-center justify-center shrink-0">
-                    <Icon is:inline name="material-symbols:database" class="text-[1rem] sm:text-[1.25rem] text-emerald-500" />
-                  </div>
-                  <div class="min-w-0">
-                    <div class="text-[10px] sm:text-xs text-neutral-500 dark:text-neutral-400">{i18n(I18nKey.animeSource)}</div>
-                    <div class="text-lg sm:text-2xl font-bold text-neutral-900 dark:text-neutral-100 truncate">
-                      {BILIBILI_UID && (TMDB_API_KEY && TMDB_LIST_ID) ? i18n(I18nKey.animeDualSynced) : BILIBILI_UID ? "Bilibili" : "TMDB"}
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* 番剧网格（Svelte 交互组件） */}
-            <AnimeGrid
-              client:load
-              items={animeList}
-              bilibiliAverageRating={bilibiliAverageRating}
-            />
-          </>
-        )}
-      </div>
-    </div>
-  </div>
+<MainGridLayout title="番剧" description={i18n(I18nKey.animeSubtitle)}>
+	<section data-anime-shelf aria-label="番剧">
+		<JournalShelf heading="番剧" headingTag="h1" entriesId="anime-results">
+			<div slot="controls" class="filters" hidden={!items.length}>
+				<label class="search">
+					<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="7" /><path d="m16 16 5 5"/></svg>
+					<input type="search" placeholder="搜索片名" aria-label="搜索片名" autocomplete="off" />
+				</label>
+				<select data-anime-category aria-label="类型">
+					<option value="">全部类型</option>
+					{categories.map((label) => <option value={label}>{label}</option>)}
+				</select>
+				<select data-anime-sort aria-label="排序">
+					{sorts.map(([value, label]) => <option {value}>{label}</option>)}
+				</select>
+			</div>
+			<AnimeGrid client:load {items} {isConfigured} />
+			{items.length > 0 && (
+				<div class="sources">
+					{summaries.map(([label, score]) => <span>{label} {score}</span>)}
+					<span>页面生成于 {buildTime}</span>
+				</div>
+			)}
+		</JournalShelf>
+	</section>
 </MainGridLayout>
+
+<style>
+	[data-anime-shelf] { min-height: calc(100svh - 20rem); }
+	.filters, .search, .sources { display: flex; align-items: center; }
+	.filters[hidden] { display: none; }
+	.filters { gap: .5rem; min-width: 0; }
+	.search, select {
+		background: var(--rail);
+		color: inherit;
+		border: 1px solid var(--edge);
+		height: 2.65rem;
+		border-radius: 2rem;
+		font-size: .88rem;
+		padding-inline: 1rem;
+	}
+	.search { gap: .5rem; min-width: 0; width: clamp(10rem, 16vw, 17rem); }
+	.search svg {
+		width: 1rem; flex: none; stroke: var(--sub);
+		fill: none; stroke-width: 1.8; stroke-linecap: round;
+	}
+	.search input[type="search"] {
+		background: transparent;
+		color: inherit;
+		font: inherit;
+		width: 100%;
+		min-width: 0;
+		border: none;
+		padding: 0;
+		outline: none !important;
+	}
+	.search:focus-within { outline: 2px solid currentColor; outline-offset: 2px; }
+	.search input::placeholder { color: var(--sub); }
+	select { cursor: pointer; padding-right: .55rem; }
+	select option { background: var(--rail); }
+	.sources {
+		color: var(--sub);
+		font-size: .76rem;
+		font-variant-numeric: tabular-nums;
+		gap: .3rem 1.25rem;
+		flex-wrap: wrap;
+		margin-top: 1.6rem;
+	}
+	.sources span:last-child { margin-left: auto; }
+	@media (max-width: 54rem) {
+		[data-anime-shelf] :global(.toolbar) { flex-wrap: wrap; }
+		.filters { width: 100%; margin-top: .6rem; gap: .4rem; }
+		.search { flex: 1; }
+		.search, select { padding-inline: .65rem; height: 2.5rem; font-size: .8rem; }
+		.sources span:last-child { margin-left: 0; }
+	}
+	@media (max-width: 25rem) {
+		.filters { flex-wrap: wrap; }
+		.search { flex-basis: 100%; }
+		select { flex: 1; }
+	}
+</style>

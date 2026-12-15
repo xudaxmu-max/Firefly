@@ -1,9 +1,13 @@
+---
+import { siteConfig } from "@/config";
+---
+
 <section class="explore-waves" aria-labelledby="explore-heading">
 	<canvas-effect data-effect="waves" aria-hidden="true"
 		><canvas></canvas></canvas-effect
 	>
 	<div class="explore-content">
-		<p class="explore-eyebrow">HUAZAI666 · EXPLORE</p>
+		<p class="explore-eyebrow">{siteConfig.title} · EXPLORE</p>
 		<h2 id="explore-heading">继续探索</h2>
 		<nav aria-label="继续探索">
 			<a href="/projects/">项目 <span aria-hidden="true">↗</span></a>

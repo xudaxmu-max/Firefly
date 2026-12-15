@@ -1,0 +1,155 @@
+---
+import { Icon } from "astro-icon/components";
+import { booknavPageConfig } from "@/config";
+import type { BooknavItem } from "@/types/booknavConfig";
+import {
+	getBooknavDomain,
+	getBooknavLetter,
+	resolveBooknavIcon,
+} from "@/utils/booknav-utils";
+
+interface Props {
+	item: BooknavItem;
+}
+
+const { item } = Astro.props;
+const domain = getBooknavDomain(item.url);
+const icon = resolveBooknavIcon(item, booknavPageConfig.favicon);
+---
+
+<li class="site" data-site={`${item.title} ${domain} ${item.desc ?? ""}`.toLowerCase()}>
+	<a href={item.url} target="_blank" rel="noopener noreferrer">
+		<span class="logo" aria-hidden="true">
+			{icon.kind === "icon" ? (
+				<Icon name={icon.value} size={24} is:inline />
+			) : (
+				<>
+					<span>{getBooknavLetter(item.title)}</span>
+					{icon.kind === "image" && (
+						<img src={icon.value} loading="lazy" decoding="async" alt="" referrerpolicy="no-referrer" />
+					)}
+				</>
+			)}
+		</span>
+		<span class="identity">
+			<strong>{item.title}</strong>
+			<small title={domain}>{domain.replace(/^www\./, "")}</small>
+		</span>
+		{item.desc && <span class="purpose">{item.desc}</span>}
+	</a>
+	<button type="button" data-star={item.url} aria-label={`收藏 ${item.title}`} aria-pressed="false" title="收藏">
+		<Icon name="material-symbols:star-outline-rounded" class="outline-star" />
+		<Icon name="material-symbols:star-rounded" class="solid-star" />
+	</button>
+</li>
+
+<style>
+	.site {
+		--surface: color-mix(in srgb, var(--page-bg) 72%, var(--ink) 4%);
+		position: relative;
+		min-width: 0;
+		isolation: isolate;
+		border-radius: 1.25rem;
+		background: linear-gradient(130deg, rgb(255 255 255 / 5%), transparent 58%), var(--surface);
+		box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 11%, transparent);
+		transition: transform .3s, box-shadow .3s, background-color .3s;
+	}
+	:global(html:not(.dark)) .site {
+		--surface: rgb(255 255 255 / 74%);
+	}
+	.site:is(:focus-within, :hover) {
+		transform: translateY(-3px);
+		box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 26%, transparent), 0 10px 24px #0001;
+		background-color: color-mix(in srgb, var(--surface) 95%, var(--ink));
+	}
+	a {
+		display: grid;
+		height: 100%;
+		padding: 1.125rem 1.2rem 1rem;
+		grid-template-columns: auto minmax(0, 1fr);
+		align-items: center;
+		column-gap: .8rem;
+		row-gap: 1rem;
+		border-radius: inherit;
+		color: var(--ink);
+	}
+	.logo {
+		display: grid;
+		place-items: center;
+		position: relative;
+		width: 2.75rem;
+		aspect-ratio: 1;
+		border-radius: .84rem;
+		overflow: hidden;
+		font-weight: 700;
+		font-size: 1.25rem;
+		color: #222632;
+		background: #f0f1f6;
+		box-shadow: 0 2px 5px #0001;
+	}
+	.logo img {
+		position: absolute;
+		width: 100%;
+		height: 100%;
+		inset: 0;
+		object-fit: contain;
+		background-color: inherit;
+		opacity: 0;
+		transition: opacity .15s;
+	}
+	.logo img[data-loaded] { opacity: 1; }
+	.identity { min-width: 0; padding-inline-end: 2rem; }
+	strong { display: block; font-weight: 670; font-size: 1rem; line-height: 1.32; overflow-wrap: anywhere; }
+	small {
+		display: block;
+		text-overflow: ellipsis;
+		overflow: hidden;
+		white-space: nowrap;
+		font-size: .775rem;
+		color: var(--silver);
+		line-height: 1.65;
+	}
+	.purpose {
+		grid-column: 1 / -1;
+		line-height: 1.55;
+		font-size: .875rem;
+		color: var(--ink-soft);
+	}
+	button {
+		position: absolute;
+		top: .65rem;
+		right: .55rem;
+		width: 2.55rem;
+		aspect-ratio: 1;
+		border-radius: 50%;
+		display: grid;
+		place-items: center;
+		color: var(--silver);
+		font-size: 1.25rem;
+		cursor: pointer;
+		transition: background-color .2s, color .2s;
+	}
+	button:hover {
+		background: color-mix(in srgb, var(--ink) 7%, transparent);
+		color: var(--ink);
+	}
+	button[aria-pressed="true"] { color: var(--directory-accent); }
+	button[aria-pressed="true"] :global(.outline-star),
+	button[aria-pressed="false"] :global(.solid-star) { display: none; }
+	@media (max-width: 40rem) {
+		.site { border-radius: 1rem; }
+		a { padding: .95rem; row-gap: .72rem; column-gap: .6rem; }
+		.logo { width: 2.3rem; border-radius: .65rem; }
+		button { top: .4rem; right: .35rem; }
+	}
+	@media (max-width: 35rem) {
+		a {
+			grid-template-columns: minmax(0, 1fr);
+			align-content: start;
+			row-gap: .5rem;
+		}
+		.identity { padding-inline-end: 0; }
+		strong { font-size: .98rem; }
+		button { width: 2.9rem; top: .25rem; right: .25rem; }
+	}
+</style>

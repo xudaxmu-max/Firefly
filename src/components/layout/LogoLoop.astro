@@ -1,0 +1,63 @@
+---
+import { Icon } from "astro-icon/components";
+
+const tools = [
+	"Astro",
+	"Svelte",
+	"TypeScript",
+	"Tailwind CSS",
+	"Vite",
+	"pnpm",
+	"Biome",
+	"Markdown",
+];
+---
+
+<div class="logo-loop" role="img" aria-label={tools.join("、")} tabindex="0">
+	{[0, 1].map(() => (
+		<div class="logo-track" aria-hidden="true">
+			{tools.map((name) => (
+				<Icon name={`simple-icons:${name.toLowerCase().replaceAll(" ", "")}`} size={27} />
+			))}
+		</div>
+	))}
+</div>
+
+<style>
+	.logo-loop {
+		display: flex;
+		width: 100%;
+		min-width: 0;
+		height: 42px;
+		overflow: hidden;
+		color: var(--ink);
+		mask-image: linear-gradient(to right, transparent, #000 10%, #000 90%, transparent);
+	}
+	.logo-track {
+		display: flex;
+		flex: none;
+		align-items: center;
+		justify-content: space-around;
+		width: max(100%, 480px);
+		animation: scroll-logos 14s linear infinite;
+	}
+	.logo-loop:is(:hover, :focus) .logo-track {
+		animation-play-state: paused;
+	}
+	.logo-loop:focus-visible {
+		outline: 2px solid currentColor;
+		outline-offset: -2px;
+	}
+	@keyframes scroll-logos {
+		to { transform: translateX(-100%); }
+	}
+	@media (prefers-reduced-motion: no-preference) {
+		.logo-track :global(svg) { transition: transform .25s var(--spring); }
+		.logo-track :global(svg:hover) { transform: scale(1.16); }
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.logo-loop { mask-image: none; }
+		.logo-track { width: 100%; animation: none; }
+		.logo-track + .logo-track { display: none; }
+	}
+</style>

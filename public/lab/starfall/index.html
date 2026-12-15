@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<meta name="theme-color" content="#171338">
+	<title>小鸭摘星</title>
+	<link rel="stylesheet" href="./style.css">
+	<script type="module" src="./game.js"></script>
+	<link rel="stylesheet" href="../back.css">
+</head>
+<body>
+	<canvas width="512" height="256" aria-label="星夜湖面。用左右方向键、A 和 D 或触摸拖动小鸭接住星星。空格键可暂停和继续。"></canvas>
+	<main>
+		<a class="back" href="../../projects/" aria-label="返回实验室">实验室</a>
+		<div class="stars" aria-hidden="true"><i></i><i></i><i></i></div>
+		<h1>小鸭<span>摘星</span></h1>
+		<p role="status">30 秒内接住星星，蓝星得 3 分。</p>
+		<button type="button" id="play"><b aria-hidden="true"></b><span>开始游戏</span></button>
+		<small>左右拖动小鸭<span>，或按 ← → 移动，空格暂停</span></small>
+	</main>
+	<div id="hud" hidden>
+		<div class="score"><i aria-hidden="true"></i><span id="score">0</span></div>
+		<div class="time"><meter aria-label="剩余秒数" value="30" min="0" max="30"></meter><span id="timer">30s</span></div>
+		<button type="button" id="pause" aria-label="暂停游戏" title="暂停游戏"><span></span></button>
+	</div>
+	<noscript>请启用 JavaScript 来玩小鸭摘星。</noscript>
+</body>
+</html>

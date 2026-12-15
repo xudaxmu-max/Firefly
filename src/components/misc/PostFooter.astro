@@ -1,0 +1,75 @@
+---
+import type { CollectionEntry } from "astro:content";
+import {
+	licenseConfig,
+	profileConfig,
+	siteConfig,
+	sponsorConfig,
+} from "@/config";
+import I18nKey from "@/i18n/i18nKey";
+import { i18n } from "@/i18n/translation";
+import { formatDateToYYYYMMDD } from "@/utils/date-utils";
+import { url } from "@/utils/url-utils";
+import License from "./License.astro";
+import SharePoster from "./SharePoster.svelte";
+
+interface Props {
+	post: CollectionEntry<"posts">["data"];
+	processedImage?: string;
+	showPostCover: boolean;
+}
+
+const { post, processedImage, showPostCover } = Astro.props;
+const showSponsor = sponsorConfig.showButtonInPost && siteConfig.pages.sponsor;
+const showShare = siteConfig.post.sharePoster;
+
+// 海报优先使用页面上已经加载的图片，其他公开资源使用原始地址。
+function publicImage(src?: string) {
+	if (!src) return null;
+	if (/^(https?:|data:|\/\/)/.test(src)) return src;
+	return src.startsWith("/") ? url(src) : null;
+}
+---
+
+{(licenseConfig.enable || showShare || showSponsor) && (
+	<div class="post-footer" data-pagefind-ignore>
+		{licenseConfig.enable && (
+			<License
+				author={post.author}
+				sourceLink={post.sourceLink}
+				licenseName={post.licenseName}
+				licenseUrl={post.licenseUrl}
+			/>
+		)}
+		{showSponsor && <a href={url("/sponsor/")}>{i18n(I18nKey.sponsor)}</a>}
+		{showShare && (
+			<SharePoster
+				client:load
+				title={post.title}
+				author={post.author || profileConfig.name}
+				description={post.description || post.title}
+				pubDate={formatDateToYYYYMMDD(post.published)}
+				coverImage={showPostCover ? null : publicImage(processedImage)}
+				coverImageSelector={showPostCover ? "#post-cover img" : null}
+				url={Astro.url.href}
+				siteTitle={siteConfig.title}
+				avatar={publicImage(profileConfig.avatar)}
+				avatarSelector={profileConfig.avatar ? ".profile-avatar-image img" : null}
+			/>
+		)}
+	</div>
+)}
+
+<style>
+	.post-footer {
+		display: flex;
+		align-items: center;
+		flex-wrap: wrap;
+		gap: .75rem 1.25rem;
+		margin-top: clamp(2rem, 5vw, 4rem);
+		padding-top: 1.25rem;
+		border-top: 1px solid var(--hairline);
+		color: var(--ink);
+		font-size: .9rem;
+	}
+</style>

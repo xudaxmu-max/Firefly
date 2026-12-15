@@ -17,7 +17,10 @@ import {
 	sakuraConfig,
 	siteConfig,
 } from "../config";
-import { isHomePage as checkIsHomePage } from "./layout-utils";
+import {
+	isHomePage as checkIsHomePage,
+	getDefaultBackground,
+} from "./layout-utils";
 
 // Declare global functions
 declare global {
@@ -278,6 +281,17 @@ export function initThemeListener(): void {
 }
 
 // Wallpaper mode functions
+// 首屏脚本与设置面板共用同一份可选模式，未配置图片时保留原偏好供恢复后使用。
+export const availableWallpaperModes: readonly WALLPAPER_MODE[] =
+	getDefaultBackground()
+		? [
+				WALLPAPER_BANNER,
+				WALLPAPER_FULLSCREEN,
+				WALLPAPER_OVERLAY,
+				WALLPAPER_NONE,
+			]
+		: [WALLPAPER_OVERLAY, WALLPAPER_NONE];
+
 export function applyWallpaperModeToDocument(
 	mode: WALLPAPER_MODE,
 	animate = true,
@@ -835,6 +849,7 @@ function adjustMainContentTransparency(enable: boolean) {
 }
 
 export function setWallpaperMode(mode: WALLPAPER_MODE): void {
+	if (!availableWallpaperModes.includes(mode)) return;
 	// 检查是否在浏览器环境中
 	if (
 		typeof localStorage === "undefined" ||
@@ -869,16 +884,11 @@ export function getStoredWallpaperMode(): WALLPAPER_MODE {
 		return backgroundWallpaper.mode;
 	}
 
-	const isSwitchable = displaySettingsConfig.wallpaperModeSwitchable;
-	if (!isSwitchable) {
-		localStorage.removeItem("wallpaperMode");
-		return backgroundWallpaper.mode;
-	}
-
-	return (
-		(localStorage.getItem("wallpaperMode") as WALLPAPER_MODE) ||
-		backgroundWallpaper.mode
-	);
+	const stored = localStorage.getItem("wallpaperMode");
+	return displaySettingsConfig.wallpaperModeSwitchable
+		? (availableWallpaperModes.find((mode) => mode === stored) ??
+				backgroundWallpaper.mode)
+		: backgroundWallpaper.mode;
 }
 
 // Overlay settings functions

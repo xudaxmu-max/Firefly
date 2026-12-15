@@ -1,0 +1,43 @@
+<fluid-glass data-pagefind-ignore>
+	<span>SYSTEMATIC</span>
+	<canvas aria-hidden="true"></canvas>
+</fluid-glass>
+
+<script>
+	import { FluidGlass } from "./FluidGlass";
+	if (!customElements.get("fluid-glass")) {
+		customElements.define("fluid-glass", FluidGlass);
+	}
+</script>
+
+<style>
+	fluid-glass {
+		display: grid;
+		place-items: center;
+		position: relative;
+		width: 100%;
+		height: clamp(20rem, 30vw, 34rem);
+		color: var(--ink);
+		container-type: inline-size;
+		overflow: clip;
+		user-select: none;
+	}
+	span {
+		font: 700 10.7cqw/1 "Helvetica Neue", Arial, sans-serif;
+		letter-spacing: -.04em;
+		white-space: nowrap;
+	}
+	canvas {
+		position: absolute;
+		inset: 0;
+		width: 100%;
+		height: 100%;
+		pointer-events: none;
+	}
+	fluid-glass[data-ready] span {
+		opacity: 0;
+	}
+	@media (max-width: 767px) {
+		fluid-glass { display: none; }
+	}
+</style>

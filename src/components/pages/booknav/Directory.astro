@@ -1,0 +1,262 @@
+---
+import { Icon } from "astro-icon/components";
+import type { BooknavGroup } from "@/types/booknavConfig";
+import Compass from "./Compass.astro";
+import SiteCard from "./SiteCard.astro";
+
+interface Props {
+	title: string;
+	groups: BooknavGroup[];
+}
+
+const { title, groups } = Astro.props;
+const filters = [
+	{
+		name: "全部站点",
+		icon: "material-symbols:grid-view-outline-rounded",
+		count: groups.reduce((n, g) => n + g.items.length, 0),
+	},
+	{ name: "我的收藏", icon: "material-symbols:star-outline-rounded", count: 0 },
+	...groups.map(({ name, icon, items }) => ({
+		name,
+		icon: icon || "material-symbols:bookmarks-outline-rounded",
+		count: items.length,
+	})),
+];
+---
+
+<site-directory>
+	<div class="masthead">
+		<div class="find">
+			<div class="title" aria-hidden="true">{title} <em lang="en">Directory</em></div>
+			<div class="search" role="search" aria-label="网址导航">
+				<Icon name="material-symbols:search-rounded" />
+				<input type="search" aria-label="搜索站点" placeholder="搜索名称、域名或用途" autocomplete="off" aria-keyshortcuts="/" />
+				<kbd aria-hidden="true">/</kbd>
+				<button type="button" data-clear aria-label="清空搜索"><Icon name="material-symbols:close-rounded" /></button>
+			</div>
+		</div>
+		<div class="art"><Compass /></div>
+	</div>
+	<div class="catalog">
+		<nav aria-label="筛选站点">
+			{filters.map(({name, icon, count}, i) => (
+				<button type="button" data-filter aria-pressed={i === 0 ? "true" : "false"}>
+					<Icon name={icon} />
+					{name}
+					<span>{count}</span>
+				</button>
+			))}
+		</nav>
+		<div class="results">
+			<p role="status" class="sr-only"></p>
+			{groups.map((group) => (
+				<section id={group.id}>
+					<header>
+						<h2>{group.name}</h2>
+						<span>{group.items.length}</span>
+						{group.desc && <small>{group.desc}</small>}
+					</header>
+					<ul>
+						{group.items.map((item) => <SiteCard item={item} />)}
+					</ul>
+				</section>
+			))}
+			<div data-empty hidden>
+				<Icon name="material-symbols:search-off-rounded" />
+				<p></p>
+				<button type="button" data-reset>查看全部站点</button>
+			</div>
+		</div>
+	</div>
+</site-directory>
+
+<script>
+	import { SiteDirectory } from "./Directory";
+
+	if (!customElements.get("site-directory")) customElements.define("site-directory", SiteDirectory);
+</script>
+
+<style>
+	site-directory {
+		display: block;
+		--directory-accent: #c0411a;
+		--directory-top: 5.5rem;
+		color: var(--ink);
+	}
+	:global(.dark) site-directory { --directory-accent: #ff926c; }
+	.masthead, .catalog {
+		display: grid;
+		align-items: center;
+		gap: clamp(2rem, 4vw, 5rem);
+	}
+	.masthead {
+		grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+		padding: 0 3% clamp(1.5rem, 3vw, 3rem);
+		border-bottom: 1px solid var(--hairline);
+		margin-bottom: clamp(2rem, 3vw, 3.25rem);
+	}
+	.title {
+		display: flex;
+		align-items: baseline;
+		gap: .37em;
+		font-size: clamp(3.4rem, 5vw, 5.6rem);
+		line-height: 1.2;
+		font-weight: 740;
+		letter-spacing: -.055em;
+	}
+	em {
+		color: var(--silver);
+		font: italic 400 .83em/1 Georgia, "Times New Roman", serif;
+		letter-spacing: -.045em;
+	}
+	.art {
+		width: min(100%, 42rem);
+		justify-self: center;
+		pointer-events: none;
+	}
+	.search {
+		display: flex;
+		align-items: center;
+		gap: .8rem;
+		max-width: 36rem;
+		margin-top: 1.85rem;
+		padding: .6rem 1.05rem .6rem 1.25rem;
+		min-height: 3.55rem;
+		border: 1px solid var(--hairline);
+		border-radius: 2rem;
+		background: color-mix(in srgb, var(--page-bg) 60%, transparent);
+		color: var(--silver);
+		font-size: 1.5rem;
+		transition: border-color .2s, box-shadow .2s;
+	}
+	.search:focus-within {
+		border-color: var(--ink);
+		box-shadow: 0 0 0 4px color-mix(in srgb, var(--ink) 8%, transparent);
+	}
+	.search input {
+		min-width: 0;
+		flex: 1;
+		outline: none !important;
+		font-size: 1rem;
+		color: var(--ink);
+		background: transparent;
+	}
+	input::-webkit-search-cancel-button { appearance: none; }
+	input::placeholder { color: var(--silver); }
+	kbd, [data-clear] {
+		display: grid;
+		place-items: center;
+		width: 1.75rem;
+		aspect-ratio: 1;
+	}
+	kbd {
+		border: 1px solid var(--hairline);
+		box-shadow: 0 1px 0 var(--hairline);
+		border-radius: .45rem;
+		font-size: .85rem;
+	}
+	[data-clear] { font-size: 1.25rem; border-radius: 50%; }
+	[data-clear]:hover { color: var(--ink); }
+	input:placeholder-shown ~ button, input:not(:placeholder-shown) ~ kbd { display: none; }
+	.catalog {
+		grid-template-columns: clamp(12.5rem, 15vw, 15rem) minmax(0, 1fr);
+		align-items: start;
+		scroll-margin-top: var(--directory-top);
+	}
+	nav {
+		display: grid;
+		gap: .3rem;
+		position: sticky;
+		top: var(--directory-top);
+		max-height: calc(100dvh - var(--directory-top) - 1rem);
+		overflow: auto;
+		scrollbar-width: none;
+	}
+	button { cursor: pointer; }
+	nav button {
+		display: flex;
+		align-items: center;
+		gap: .75rem;
+		font-size: .96rem;
+		font-weight: 560;
+		color: var(--ink-soft);
+		height: 2.95rem;
+		padding: 0 1rem;
+		border-radius: .95rem;
+		text-align: left;
+		white-space: nowrap;
+		transition: background-color .2s, color .2s;
+	}
+	nav button :global(svg) { font-size: 1.25rem; }
+	nav button:nth-child(2) { margin-bottom: 1.2rem; position: relative; }
+	nav button:nth-child(2)::after {
+		content: "";
+		position: absolute;
+		inset: auto .75rem -.78rem;
+		height: 1px;
+		background-color: var(--hairline);
+	}
+	nav button:focus-visible { outline-offset: -3px !important; }
+	nav button:hover { background: color-mix(in srgb, var(--ink) 7%, transparent); }
+	nav button[aria-pressed="true"] { color: var(--page-bg); background: var(--ink); }
+	nav button span, header span { font: 500 .82rem/1.5 ui-monospace, monospace; opacity: .7; }
+	nav button span { margin-left: auto; }
+	section { scroll-margin-top: var(--directory-top); }
+	section:not([hidden]) ~ section { margin-top: clamp(2rem, 3vw, 3rem); }
+	header { display: flex; align-items: baseline; gap: .65rem; margin-bottom: 1.1rem; }
+	h2 { font-size: 1.42rem; font-weight: 700; letter-spacing: -.035em; }
+	header small { color: var(--silver); }
+	ul {
+		display: grid;
+		grid-template-columns: repeat(4, minmax(0, 1fr));
+		gap: clamp(.8rem, 1.1vw, 1.35rem);
+	}
+	[data-empty]:not([hidden]) {
+		display: grid;
+		justify-items: center;
+		align-content: center;
+		min-height: 18rem;
+		text-align: center;
+		gap: 1rem;
+		color: var(--silver);
+	}
+	[data-empty] :global(svg) { font-size: 2.5rem; }
+	[data-reset] { text-underline-offset: .3em; text-decoration: underline; color: var(--ink); }
+	@media (max-width: 81rem) {
+		ul { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+	}
+	@media (max-width: 64rem) {
+		.catalog { grid-template-columns: minmax(0, 1fr); gap: 1.4rem; }
+		.masthead { margin-bottom: 1rem; padding-inline: 0; }
+		nav {
+			display: flex;
+			z-index: 2;
+			background: color-mix(in srgb, var(--page-bg) 84%, transparent);
+			backdrop-filter: blur(18px);
+			padding: .3rem;
+			border-radius: 2rem;
+			border: 1px solid var(--hairline);
+			scroll-padding-inline: .3rem;
+		}
+		nav button { border-radius: 2rem; height: 2.6rem; gap: .5rem; flex: none; }
+		nav button:nth-child(2) { margin: 0; }
+		nav button:nth-child(2)::after { display: none; }
+		section { scroll-margin-top: calc(var(--directory-top) + 4rem); }
+	}
+	@media (max-width: 50rem) {
+		ul { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+		.search { margin-top: 1.2rem; }
+		.title { font-size: clamp(2.25rem, 6.5vw, 3.35rem); }
+		.masthead { gap: 0; grid-template-columns: 55% 45%; }
+	}
+	@media (max-width: 40rem) {
+		.masthead { display: block; position: relative; }
+		.art { position: absolute; right: 0; top: 0; width: 36%; }
+		.title { font-size: clamp(1.9rem, 8.6vw, 3.35rem); min-height: 13vw; align-items: center; }
+		nav { top: 5rem; }
+		nav button { min-height: 38px; padding-inline: .85rem; }
+		.search input { font-size: 16px; }
+	}
+	@media (hover: none) { kbd { display: none; } }
+</style>

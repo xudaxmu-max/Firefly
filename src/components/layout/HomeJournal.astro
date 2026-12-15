@@ -1,0 +1,212 @@
+---
+import { journal } from "@/data/journal";
+
+const entries = Object.entries(journal).sort(([a], [b]) => b.localeCompare(a));
+---
+
+<section aria-labelledby="journal-title">
+	<h2 id="journal-title" aria-label="时间线">
+		{Array.from("时间线", (letter) => <span aria-hidden="true">{letter}</span>)}
+	</h2>
+	<home-journal>
+		{entries.length > 1 ? (
+			<div class="dates" role="radiogroup" aria-label="选择更新日期">
+				<div class="reel">
+					{entries.map(([date, text], index) => (
+						<label>
+							<input
+								type="radio"
+								name="journal-date"
+								class="sr-only"
+								checked={index === 0}
+								value={index}
+								data-text={text}
+							/>
+							<time datetime={date}>{date.replaceAll("-", ".")}</time>
+						</label>
+					))}
+				</div>
+			</div>
+		) : entries.length === 1 && (
+			<time datetime={entries[0][0]}>{entries[0][0].replaceAll("-", ".")}</time>
+		)}
+		<p aria-live="polite" aria-atomic="true" class:list={{ empty: !entries.length }}>
+			<span>{entries[0]?.[1] ?? "暂无更新记录"}</span>
+		</p>
+	</home-journal>
+</section>
+
+<script>
+	class HomeJournal extends HTMLElement {
+		connectedCallback() {
+			const note = this.querySelector("p span")!;
+			const reel = this.querySelector<HTMLElement>(".reel");
+			if (!reel) return;
+
+			const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+			let index = 0;
+			const select = (input: HTMLInputElement) => {
+				const offset = Math.sign(Number(input.value) - index);
+				index = Number(input.value);
+				reel.style.setProperty("--index", input.value);
+				note.textContent = input.dataset.text ?? "";
+				if (offset && !reducedMotion.matches) {
+					note.animate(
+						[
+							{ opacity: 0, filter: "blur(2px)", transform: `translateY(${offset * 5}px)` },
+							{ opacity: 1, filter: "blur(0)", transform: "translateY(0)" },
+						],
+						{ duration: 300, easing: "ease-out" },
+					);
+				}
+			};
+			select(reel.querySelector<HTMLInputElement>(":checked")!);
+			reel.onchange = (event) => {
+				if (event.target instanceof HTMLInputElement) select(event.target);
+			};
+		}
+	}
+	if (!customElements.get("home-journal")) {
+		customElements.define("home-journal", HomeJournal);
+	}
+</script>
+
+<style>
+	/* Scroll Float：时间线进入视口时，三个字依次升到同一基线。 */
+	@media (min-width: 64rem) and (prefers-reduced-motion: no-preference) {
+		@supports (animation-timeline: view()) {
+			section { view-timeline: --journal block; }
+			h2 span {
+				display: inline-block;
+				animation: float-letter linear both;
+				animation-timeline: --journal;
+				animation-range: entry 0% entry 90%;
+			}
+			h2 span:nth-child(2) { animation-range: entry 25% entry 95%; }
+			h2 span:nth-child(3) { animation-range: entry 45% entry 100%; }
+		}
+	}
+	@keyframes float-letter {
+		from { opacity: .25; transform: translateY(1em) rotate(8deg); }
+		to { opacity: 1; transform: none; }
+	}
+	@media (min-width: 64rem) {
+		section {
+			display: flex;
+			gap: 2rem;
+			align-items: center;
+		}
+		section home-journal {
+			flex: 1;
+			margin-top: 0;
+		}
+		section h2 { font-size: 1.125rem; }
+		section .empty {
+			display: flex;
+			align-items: center;
+			gap: 1.5rem;
+			font-size: .9375rem;
+			padding-block: .5rem;
+		}
+		section .empty::before {
+			position: static;
+			order: 1;
+			flex: 1;
+			height: 1px;
+			background: var(--hairline);
+			transform: none;
+		}
+	}
+	h2 {
+		font-size: 1.25rem;
+		font-weight: 650;
+		color: var(--ink);
+	}
+	home-journal {
+		--step: 2.5rem;
+		display: flex;
+		align-items: center;
+		gap: clamp(.5rem, 2vw, 1.25rem);
+		margin-top: .75rem;
+		color: var(--ink);
+	}
+	p {
+		position: relative;
+		flex: 1;
+		min-width: 0;
+		padding: 1rem 0 1rem 1.5rem;
+		margin-inline-start: .375rem;
+		overflow-wrap: anywhere;
+		line-height: 1.7;
+	}
+	p span {
+		display: block;
+	}
+	p::before, p::after {
+		content: "";
+		position: absolute;
+		inset-inline-start: 0;
+		top: 50%;
+		transform: translate(-50%, -50%);
+	}
+	p::before {
+		width: 1px;
+		height: 100%;
+		background: linear-gradient(
+			transparent, var(--muted) calc(50% - .3rem),
+			transparent calc(50% - .3rem) calc(50% + .3rem),
+			var(--muted) calc(50% + .3rem), transparent
+		);
+	}
+	p::after {
+		width: .625rem;
+		height: .625rem;
+		border-radius: 50%;
+		background: currentColor;
+	}
+	.empty {
+		color: var(--muted);
+	}
+	.empty::after {
+		background: transparent;
+		border: 2px solid;
+	}
+	time {
+		display: block;
+		font-size: .875rem;
+		font-variant-numeric: tabular-nums;
+		white-space: nowrap;
+	}
+	.dates {
+		height: calc(3 * var(--step));
+		overflow: clip;
+	}
+	.reel {
+		transform: translateY(calc((1 - var(--index, 0)) * var(--step)));
+	}
+	label {
+		display: grid;
+		place-items: center;
+		position: relative;
+		height: var(--step);
+		padding-inline: .5rem;
+		cursor: pointer;
+		border-radius: 999px;
+	}
+	label:has(:focus-visible) {
+		outline: 2px solid;
+		outline-offset: -2px;
+	}
+	label:hover, label:has(:checked) {
+		background: var(--hairline);
+	}
+	input:not(:checked) + time {
+		color: var(--muted);
+		transform: scale(.91);
+	}
+	@media (prefers-reduced-motion: no-preference) {
+		.reel, time {
+			transition: transform .38s cubic-bezier(.2, 1.28, .35, 1);
+		}
+	}
+</style>

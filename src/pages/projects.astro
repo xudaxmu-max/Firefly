@@ -1,12 +1,93 @@
 ---
-import CollectionLayout from "@/layouts/CollectionLayout.astro";
-const projects = [
-  {name:"鹈鹕羽球赛",text:"在海边球场和橙巾鹈鹕打七分制。支持手机触控和键盘。",image:"/games/pelican-badminton/cover.svg",link:"/games/pelican-badminton/"},
-  {name:"PlanktoScope 原型机部件清单",text:"从树莓派到直线步进电机，按部件核对原型机的用料。",image:"/media/previous-blog/content/_resources/3D_PCB_2026-01-18.png",link:"/posts/planktoscope原型机部件清单/"},
-  {name:"huazai666 个人博客",text:"基于 Astro 和 Firefly 搭建的个人站点，收录工作笔记、相册与追番记录。",image:"/gallery/blog-art/balcony.webp",link:"https://github.com/xudaxmu-max/Firefly"},
-];
+import JournalShelf from "@/components/controls/JournalShelf.astro";
+import { labConfig } from "@/config/labConfig";
+import MainGridLayout from "@/layouts/MainGridLayout.astro";
+import { url } from "@/utils/url-utils";
+
+const kinds = ["全部", ...new Set(labConfig.map((work) => work.kind))];
+const options = kinds.map((label) => ({ label }));
 ---
-<CollectionLayout title="项目" icon="material-symbols:folder-open-rounded">
-  <div class="entries">{projects.map(p=><a href={p.link} class="entry" data-no-swup={p.link.startsWith("/games/") ? "" : undefined}><img alt="" src={p.image}/><h2>{p.name}</h2><p>{p.text}</p></a>)}</div>
-</CollectionLayout>
-<style>img{width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:.6rem;margin-bottom:.3rem;}</style>
+
+<MainGridLayout title="实验室">
+	<lab-shelf>
+		<JournalShelf heading="实验室" headingTag="h1" railLabel="按作品类型切换" entriesId="works" {options}>
+			<div class="shelf-grid">
+				{labConfig.map(({ href, cover, title, kind }) => (
+					<a href={url(href)} data-no-swup data-kind={kinds.indexOf(kind)}>
+						<img src={url(cover)} alt="" width="960" height="600" loading="lazy" />
+						<span>{title}</span>
+					</a>
+				))}
+			</div>
+		</JournalShelf>
+	</lab-shelf>
+
+	<script>
+		import { bindShelfRail } from "@/components/controls/shelf-rail";
+
+		class LabShelf extends HTMLElement {
+			private events?: AbortController;
+
+			connectedCallback() {
+				const grid = this.querySelector<HTMLElement>(".shelf-grid");
+				const count = this.querySelector(".shelf-count");
+				if (!grid || !count) return;
+				this.events = new AbortController();
+				const cards = grid.querySelectorAll<HTMLAnchorElement>("[data-kind]");
+				bindShelfRail(this, this.events.signal, 0, (index) => {
+					let shown = 0;
+					for (const card of cards) {
+						card.hidden = index !== 0 && Number(card.dataset.kind) !== index;
+						if (!card.hidden) shown++;
+					}
+					count.textContent = `${shown} 件作品`;
+					grid.dataset.count = String(shown);
+				});
+			}
+
+			disconnectedCallback() {
+				this.events?.abort();
+			}
+		}
+		if (!customElements.get("lab-shelf")) customElements.define("lab-shelf", LabShelf);
+	</script>
+</MainGridLayout>
+
+<style>
+	lab-shelf {
+		display: block;
+		min-height: calc(100svh - 20rem);
+	}
+	a:not([hidden]) {
+		display: grid;
+		align-content: start;
+		gap: .8rem;
+		max-width: 22rem;
+		color: inherit;
+		font-size: clamp(.98rem, 1.15vw, 1.18rem);
+		font-weight: 650;
+		line-height: 1.45;
+		border-radius: 1.1rem;
+	}
+	img {
+		display: block;
+		width: 100%;
+		aspect-ratio: 16 / 10;
+		object-fit: cover;
+		height: auto;
+		background: #121217;
+		outline: 1px solid #ffffff26;
+		outline-offset: -1px;
+		border-radius: inherit;
+	}
+	@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+		img { transition: transform .35s var(--spring), box-shadow .35s; }
+		a:is(:hover, :focus-visible) img {
+			transform: translateY(-4px) scale(1.018);
+			box-shadow: 0 16px 34px -14px #0009;
+		}
+	}
+	@media (max-width: 48rem) {
+		a:not([hidden]) { gap: .55rem; font-size: .88rem; border-radius: .7rem; }
+	}
+</style>

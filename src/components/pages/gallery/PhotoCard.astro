@@ -1,35 +1,34 @@
 ---
-import { getLqipProps } from "@/utils/lqip-utils";
+import GalleryImage from "./GalleryImage.astro";
 
 interface Props {
 	src: string;
-	albumId: string;
-	alt?: string;
+	day: string;
+	time: number;
+	alt: string;
 }
 
-const { src, albumId, alt = "" } = Astro.props;
-
-// LQIP 渐变占位
-const lqipProps = getLqipProps(src, undefined, true);
+const { src, day, time, alt } = Astro.props;
 ---
 
-<div class="gallery-photo-card break-inside-avoid mb-3">
-  <a
-    href={src}
-    aria-label={alt ? `放大查看：${alt}` : "放大查看图片"}
-    data-no-swup
-    data-fancybox={`gallery-${albumId}`}
-    data-src={src}
-    data-type="image"
-    class="block rounded-xl overflow-hidden relative group cursor-pointer"
-  >
-    <div class="lqip-placeholder absolute inset-0 pointer-events-none" style={lqipProps.style} aria-hidden="true"></div>
-    <img
-      src={src}
-      alt={alt}
-      loading="lazy"
-      decoding="async"
-      class="w-full h-auto object-cover opacity-0 transition-all duration-500 ease-out group-hover:scale-105"
-    />
-  </a>
-</div>
+<a
+	class="gallery-photo-card"
+	href={src}
+	aria-label={alt}
+	data-day={day}
+	data-time={time}
+	data-no-swup
+	data-fancybox="photo-wall"
+	data-type="image"
+>
+	<GalleryImage src={src} alt={alt} />
+</a>
+
+<style>
+	.gallery-photo-card:not([hidden]) {
+		display: block;
+		min-width: 0;
+		border-radius: 1.15rem;
+		cursor: zoom-in;
+	}
+</style>

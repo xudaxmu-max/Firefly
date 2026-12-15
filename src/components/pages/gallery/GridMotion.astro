@@ -1,0 +1,360 @@
+---
+import { galleryConfig, siteConfig } from "@/config";
+import type { GalleryAlbum } from "@/types/config";
+import { getGalleryPhotos } from "@/utils/gallery-utils";
+import PhotoCard from "./PhotoCard.astro";
+
+interface Props {
+	albums: { album: GalleryAlbum; photos: string[] }[];
+	includeHosted?: boolean;
+}
+
+const photos = getGalleryPhotos(Astro.props.albums);
+const host = Astro.props.includeHosted ? galleryConfig.host : undefined;
+---
+
+{(photos.length > 0 || host) && (
+	<photo-wall>
+		{host && <template data-gallery-host={JSON.stringify(host)} data-zone={siteConfig.timezone}>
+			<PhotoCard src="" day="" time={0} alt="" />
+		</template>}
+		{!photos.length && <p data-gallery-status role="status">正在加载照片…</p>}
+		<div class="originals">
+			{photos.map(({ src, day, time, alt }, i) => <PhotoCard {src} {day} {time} alt={`${alt} · ${i + 1} / ${photos.length}`} />)}
+		</div>
+		<div class="plane" aria-hidden="true"></div>
+	</photo-wall>
+)}
+
+<script>
+	import { galleryRows } from "@/utils/gallery-rows";
+	import { loadHostedPhotos } from "./hosted-photos";
+	import { mountInfiniteMenu } from "./InfiniteMenu";
+
+	// Grid Motion 的倾斜画布按窗口对角线补足四角。灯箱和键盘只遍历原图。
+	class PhotoWall extends HTMLElement {
+		private observer = new ResizeObserver(() => this.draw());
+		private visibility = new IntersectionObserver((entries) => {
+			for (const entry of entries) entry.target.toggleAttribute("offscreen", !entry.isIntersecting);
+		}, { rootMargin: "240px" });
+		private size = "";
+		private releaseSphere?: () => void;
+		private stopLoading?: () => void;
+		private motion = matchMedia("(prefers-reduced-motion: reduce)");
+		private originals: HTMLAnchorElement[] = [];
+		private selected?: HTMLAnchorElement;
+
+		connectedCallback() {
+			this.observer.observe(this);
+			window.addEventListener("resize", this.draw);
+			this.addEventListener("pointermove", this.follow);
+			this.addEventListener("pointerleave", this.center);
+			this.addEventListener("click", this.open);
+			document.addEventListener("keydown", this.keyboard);
+			this.motion.addEventListener("change", this.center);
+			this.stopLoading = loadHostedPhotos(this, ".originals", () => {
+				// 手机端按天重排，保持正在查看的那一行在屏幕上的位置。
+				const anchor = this.querySelector<HTMLAnchorElement>(".originals a:focus") ??
+					(!this.releaseSphere && window.scrollY > 0 ? this.originals.find((photo) => {
+						const y = photo.getBoundingClientRect().top;
+						return y >= 0 && y < window.innerHeight;
+					}) : undefined);
+				const top = anchor?.getBoundingClientRect().top;
+				this.size = "";
+				this.draw();
+				if (anchor && top !== undefined) {
+					window.scrollBy({ top: anchor.getBoundingClientRect().top - top, behavior: "instant" });
+				}
+			});
+		}
+
+		disconnectedCallback() {
+			this.stopLoading?.();
+			this.releaseSphere?.();
+			this.releaseSphere = undefined;
+			this.selected = undefined;
+			this.observer.disconnect();
+			this.visibility.disconnect();
+			this.size = "";
+			window.removeEventListener("resize", this.draw);
+			this.removeEventListener("pointermove", this.follow);
+			this.removeEventListener("pointerleave", this.center);
+			this.removeEventListener("click", this.open);
+			document.removeEventListener("keydown", this.keyboard);
+			this.motion.removeEventListener("change", this.center);
+		}
+
+		private draw = () => {
+			const w = this.clientWidth;
+			const h = window.innerHeight;
+			const size = `${w}-${h}`;
+			if (size === this.size) return;
+			const plane = this.querySelector<HTMLElement>(".plane");
+			const focused = document.activeElement === this;
+			const initial = this.selected ?? (focused ? this.originals[0] : undefined);
+			this.originals = Array.from(this.querySelectorAll(".originals a"));
+			if (!plane || !this.originals.length || !w || !h) return;
+
+			this.size = size;
+			this.visibility.disconnect();
+
+			this.releaseSphere?.();
+			this.releaseSphere = undefined;
+			if (matchMedia("(min-width: 64rem)").matches) {
+				// 两种展示共用按日期排序的原图，切换布局时保留灯箱及相册内容。
+				this.style.removeProperty("height");
+				plane.removeAttribute("style");
+				plane.replaceChildren();
+				this.setAttribute("ready", "");
+				this.releaseSphere = mountInfiniteMenu(this, plane, this.originals, {
+					initial,
+					onSelect: (photo) => { this.selected = photo; },
+				});
+				if (focused) this.focus({ preventScroll: true });
+				return;
+			}
+
+			const angle = 12;
+			const radians = angle * Math.PI / 180;
+			const tile = Math.max(128, Math.round(Math.min(w / 5.6, h * .26)));
+			const gap = Math.round(tile * .055);
+			const step = tile + gap;
+			const pitch = (tile * .75 + gap) / Math.cos(radians);
+			const width = (w + tile * .75 * Math.sin(radians)) / Math.cos(radians);
+			const capacity = Math.max(1, Math.floor(w / step));
+			const days = this.originals.map((photo) => photo.dataset.day || "");
+			const groups = galleryRows(days, capacity);
+			const available = parseFloat(getComputedStyle(this).minHeight);
+			const contentHeight = Math.max(available, groups.length * pitch);
+			this.style.height = `${contentHeight}px`;
+			plane.style.cssText = `width:${width}px;--turn:-${angle}deg;--tile:${tile}px;--gap:${gap}px;--pitch:${pitch}px`;
+
+			// 每条轨道独立倾斜，长相册不会因整面旋转而在首尾漏图或裁掉日期。
+			const visibleRows = Math.max(groups.length, Math.ceil(available / pitch));
+			const padding = Math.ceil(w * Math.tan(radians) / (2 * pitch));
+			const fragment = document.createDocumentFragment();
+			const placed = new Set<number>();
+			for (let row = 0; row < visibleRows + padding * 2; row++) {
+				const position = Math.min(visibleRows - 1, Math.max(0, row - padding));
+				const groupIndex = Math.floor(position * groups.length / visibleRows);
+				const group = groups[groupIndex];
+				// 键盘聚焦原图时滚动到其所在行，避免长相册跳回页面中央。
+				if (row >= padding && !placed.has(groupIndex)) {
+					const top = (contentHeight - visibleRows * pitch) / 2 + (position + .5) * pitch;
+					for (const i of group.indices) this.originals[i].style.top = `${top}px`;
+					placed.add(groupIndex);
+				}
+				const lane = document.createElement("div");
+				lane.className = "lane";
+				lane.dataset.day = group.day;
+				const columns = group.indices.length;
+				const strip = document.createElement("div");
+				strip.className = "strip";
+				const direction = row % 2 === 0 ? 1 : -1;
+				const pace = [24, 20, 27, 22][row % 4];
+				const period = columns * step;
+				strip.style.setProperty("--period", `${period}px`);
+				strip.style.setProperty("--drift", `${direction * tile * .42}px`);
+				strip.style.setProperty("--duration", `${period / pace}s`);
+				strip.style.setProperty("--delay", `-${(row * .317 % 1) * period / pace}s`);
+				const copies = Math.ceil(width / step) + columns + 2;
+				for (let column = 0; column < copies; column++) {
+					const index = group.indices[column % columns];
+					const source = this.originals[index];
+					const copy = document.createElement("a");
+					copy.href = source.href;
+					copy.dataset.index = String(index);
+					copy.dataset.noSwup = "";
+					copy.tabIndex = -1;
+					const img = new Image();
+					img.alt = "";
+					img.loading = "lazy";
+					img.src = source.href;
+					img.draggable = false;
+					img.decoding = "async";
+					copy.append(img);
+					strip.append(copy);
+				}
+				lane.append(strip);
+				fragment.append(lane);
+				this.visibility.observe(lane);
+			}
+			plane.replaceChildren(fragment);
+			this.setAttribute("ready", "");
+		};
+
+		private follow = (event: PointerEvent) => {
+			if (this.releaseSphere || this.motion.matches || this.hasAttribute("paused")) return;
+			const { left, top } = this.getBoundingClientRect();
+			this.style.setProperty("--x", `${event.clientX - left}px`);
+			this.style.setProperty("--y", `${event.clientY - top}px`);
+			this.style.setProperty("--pointer", String(event.clientX / this.clientWidth * 2 - 1));
+		};
+
+		private center = () => {
+			for (const property of ["--x", "--y", "--pointer"]) this.style.removeProperty(property);
+		};
+
+		private open = (event: MouseEvent) => {
+			if (!(event.target instanceof Element) || event.metaKey || event.ctrlKey || event.shiftKey) return;
+			const copy = event.target.closest<HTMLAnchorElement>("a[data-index]");
+			if (!copy) return;
+			event.preventDefault();
+			this.setAttribute("pointer-open", "");
+			this.originals[Number(copy.dataset.index)]?.click();
+		};
+
+		private keyboard = (event: KeyboardEvent) => {
+			if (this.releaseSphere || event.repeat || event.defaultPrevented || document.querySelector(".fancybox__container")) return;
+			if (event.key === "Tab") this.removeAttribute("pointer-open");
+			if (event.code === "Space" && (event.target === document.body || this.contains(event.target as Node))) {
+				event.preventDefault();
+				this.toggleAttribute("paused");
+			}
+		};
+	}
+	if (!customElements.get("photo-wall")) customElements.define("photo-wall", PhotoWall);
+</script>
+
+<style is:global>
+	body:has(photo-wall) .floating-controls-container { display: none !important; }
+	#main-grid:has(photo-wall) {
+		width: 100%;
+		max-width: none;
+		padding: 0;
+		transition: none;
+	}
+	#main-grid:has(photo-wall) > .footer {
+		width: min(var(--page-width), 100% - 2 * var(--gutter));
+		margin-inline: auto;
+	}
+	#main-grid:has(photo-wall) footer { margin-top: 0; }
+	photo-wall {
+		position: relative;
+		display: block;
+		overflow: clip;
+		width: 100%;
+		min-height: calc(100dvh - 5.5rem);
+		background: #09090c;
+		isolation: isolate;
+	}
+	photo-wall:has([data-gallery-status]) {
+		min-height: 0;
+		background: transparent;
+	}
+	photo-wall:has([data-gallery-status])::after { display: none; }
+	photo-wall [data-gallery-status] {
+		padding-block: 6rem;
+		text-align: center;
+		color: var(--ink);
+	}
+	photo-wall .originals { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1rem; }
+	photo-wall[ready] .originals {
+		position: absolute;
+		inset: 0;
+		display: block;
+		pointer-events: none;
+		z-index: 2;
+	}
+	photo-wall[ready] .originals a {
+		position: absolute;
+		left: 50%;
+		transform: translate(-50%, -50%);
+		opacity: 0;
+		width: min(44vw, 70vh);
+	}
+	photo-wall[ready]:not([pointer-open]) .originals a:focus-visible {
+		opacity: 1;
+		z-index: 1;
+		box-shadow: 0 0 0 100vmax #03030899;
+		background: #19191f;
+	}
+	photo-wall .plane {
+		position: absolute;
+		left: 50%;
+		top: 50%;
+		transform: translate(-50%, -50%);
+	}
+	photo-wall[sphere] {
+		background: var(--page-bg);
+		outline: none;
+	}
+	photo-wall[sphere] .originals { display: none; }
+	photo-wall[sphere] .plane {
+		inset: 0;
+		transform: none;
+		user-select: none;
+		cursor: grab;
+		touch-action: pan-y;
+	}
+	photo-wall[sphere] .plane img {
+		position: absolute;
+		top: calc(50% - var(--side) / 2);
+		left: calc(50% - var(--side) / 2);
+		width: var(--side);
+		height: var(--side);
+		object-fit: cover;
+		border-radius: 11%;
+		backface-visibility: hidden;
+	}
+	photo-wall[sphere] .plane img[center] { cursor: zoom-in; }
+	photo-wall[sphere][dragging] .plane, photo-wall[sphere][dragging] img[center] { cursor: grabbing; }
+	photo-wall[sphere]:focus-visible .plane img[center] {
+		outline: 3px solid var(--ink);
+		outline-offset: 6px;
+	}
+	photo-wall[sphere]::after {
+		background: linear-gradient(var(--page-bg), transparent 9% 91%, var(--page-bg));
+	}
+	photo-wall .lane {
+		display: flex;
+		align-items: center;
+		height: var(--pitch);
+		transform: rotate(var(--turn));
+	}
+	photo-wall .strip {
+		display: flex;
+		gap: var(--gap);
+		flex: none;
+		width: max-content;
+		margin-left: calc(-.55 * var(--tile));
+		animation: gallery-drift var(--duration) linear var(--delay) infinite;
+		transform: translateX(calc(var(--drift) * var(--pointer, 0)));
+		transition: transform 1.15s cubic-bezier(.16,.65,.22,1);
+	}
+	photo-wall .lane:nth-child(even) .strip { animation-direction: reverse; transition-duration: 1.45s; }
+	@keyframes gallery-drift {
+		from { translate: 0; }
+		to { translate: calc(-1 * var(--period)) 0; }
+	}
+	photo-wall .strip a {
+		display: block;
+		overflow: hidden;
+		width: var(--tile);
+		aspect-ratio: 4 / 3;
+		border-radius: calc(var(--tile) * .057);
+		background: #1b1b23;
+		cursor: zoom-in;
+	}
+	photo-wall .strip img {
+		width: 100%;
+		height: 100%;
+		object-fit: cover;
+		user-select: none;
+	}
+	photo-wall::after {
+		content: "";
+		position: absolute;
+		inset: 0;
+		pointer-events: none;
+		background:
+			radial-gradient(ellipse 32vw 46vh at var(--x, 50%) var(--y, 50%), transparent 8%, #05050954 100%),
+			linear-gradient(90deg, #07070aca, transparent 9% 91%, #07070aca),
+			linear-gradient(var(--page-bg), transparent 12vh calc(100% - 12vh), var(--page-bg));
+	}
+	photo-wall .lane[offscreen] .strip, photo-wall[paused] .strip, photo-wall:not([pointer-open]):has(:focus-visible) .strip,
+	body:has(.fancybox__container) photo-wall .strip { animation-play-state: paused; }
+	@media (prefers-reduced-motion: reduce) {
+		photo-wall .strip { animation-play-state: paused; transition: none; }
+	}
+</style>

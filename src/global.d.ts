@@ -23,6 +23,7 @@ declare global {
 		};
 		__fireflyMusic?: {
 			init: () => Promise<void>;
+			getAnalyser: () => AnalyserNode | undefined;
 			getState: () => {
 				playlist: Array<{
 					name: string;

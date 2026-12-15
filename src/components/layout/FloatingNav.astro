@@ -1,14 +1,10 @@
 ---
-import { navBarConfig, profileConfig } from "@/config";
-import DiscoverySearch from "./DiscoverySearch.astro";
 import { Icon } from "astro-icon/components";
-const direct = [
-	{ name: "主页", url: "/", icon: "material-symbols:home" },
-	{ name: "文章", url: "/archive/", icon: "material-symbols:article" },
-	...navBarConfig.links.filter((link) =>
-		["番剧", "网址导航", "相册"].includes(link.name),
-	),
-];
+import { backgroundWallpaper, navBarConfig, profileConfig } from "@/config";
+import BubbleMenu from "./BubbleMenu.astro";
+import DiscoverySearch from "./DiscoverySearch.astro";
+
+const direct = navBarConfig.links;
 const extra = navBarConfig.links
 	.flatMap((link) => link.children || [])
 	.filter((link) => !direct.some((item) => item.url === link.url));
@@ -22,9 +18,8 @@ const activeMore = extra.some((link) => current(link.url));
 
 <header class="home-nav">
 	<a class="brand" href="/" aria-label={profileConfig.name + " 首页"}>
-		<img src="/favicon/huazai666.png" alt="" width="25" height="25" />{
-			profileConfig.name
-		}
+		<img src={profileConfig.avatar} alt="" width="25" height="25" />
+		<span class="brand-name">{profileConfig.name}</span>
 	</a>
 	<nav aria-label="主导航">
 		{
@@ -32,14 +27,15 @@ const activeMore = extra.some((link) => current(link.url));
 				<a
 					class="direct"
 					href={link.url}
+					aria-label={link.name}
 					aria-current={current(link.url) ? "location" : undefined}
 				>
 					<Icon name={link.icon!} />
-					{link.name}
+					<span class="fold" data-label={link.name}>{link.name}</span>
 				</a>
 			))
 		}
-		<details id="home-menu">
+		<details id="home-menu" class:list={{ "mobile-only": extra.length === 0 && !(backgroundWallpaper.playerEnable && backgroundWallpaper.mode !== "none") }}>
 			<summary class:list={[{ selected: activeMore }]}>
 				<Icon name="material-symbols:apps" /><span class="wide">更多</span><span
 					class="small"
@@ -62,6 +58,7 @@ const activeMore = extra.some((link) => current(link.url));
 				{
 					extra.map((link) => (
 						<a
+							data-no-swup={link.url === "/work-log/" ? "" : undefined}
 							href={link.url}
 							aria-current={current(link.url) ? "location" : undefined}
 						>
@@ -73,7 +70,10 @@ const activeMore = extra.some((link) => current(link.url));
 			</div>
 		</details>
 	</nav>
-	<div class="nav-actions"><slot name="quick-action" /><DiscoverySearch /></div>
+	<div class="nav-actions">
+		<DiscoverySearch />
+		<BubbleMenu />
+	</div>
 </header>
 <script>
 	const menu = document.querySelector<HTMLDetailsElement>("#home-menu")!;
@@ -114,26 +114,26 @@ const activeMore = extra.some((link) => current(link.url));
 <style>
 	.home-nav {
 		--nav-height: 44px;
+		--nav-top: clamp(12px, 1.5vw, 22px);
+		--nav-inset: max(var(--gutter), (100% - var(--page-width)) / 2);
 		--nav-surface: #0c0c0df7;
-		--nav-shadow: 0 3px 16px #0003;
+		--nav-shadow: 0 0 0 1px #ffffff1a, 0 3px 16px #0003;
 		position: fixed;
 		z-index: 8;
-		top: 12px;
-		left: clamp(18px, 4.3vw, 88px);
-		right: clamp(18px, 4.3vw, 88px);
+		top: var(--nav-top);
+		inset-inline: var(--nav-inset);
 		display: grid;
 		grid-template-columns: 1fr auto 1fr;
 		align-items: start;
 		pointer-events: none;
 		color: #f6f4ef;
+		line-height: 1;
 	}
-	.nav-actions { justify-self: end; display: flex; gap: 6px; align-items: center; }
-	.nav-actions:has(:global(discovery-search[expanded])) :global(.quick-theme) { display: none; }
 	.home-nav > a,
 	nav {
 		pointer-events: auto;
 		border-radius: 999px;
-		background: var(--nav-surface);
+		background: linear-gradient(160deg, #27272cee, var(--nav-surface) 55%);
 		box-shadow: var(--nav-shadow);
 	}
 	.brand,
@@ -154,11 +154,63 @@ const activeMore = extra.some((link) => current(link.url));
 		text-decoration: none;
 	}
 	.home-nav :focus-visible {
-		outline: 2px solid #d9b878;
+		outline: 2px solid #cedeff;
 		outline-offset: 2px;
 	}
 	.brand img {
+		width: 25px;
+		height: 25px;
+		object-fit: cover;
 		border-radius: 50%;
+	}
+	.nav-actions {
+		display: flex;
+		gap: 10px;
+		justify-self: end;
+	}
+	@media (min-width: 64rem) and (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+		:global(body:has(#home-feed)) .brand-name {
+			color: transparent;
+			background: linear-gradient(110deg, #c5c8d0 39%, #d0dfff 45%, #fff 50%, #fff 53%, #c5c8d0 60%);
+			background-size: 260% 100%;
+			background-clip: text;
+			animation: shine 5s ease-in-out infinite;
+		}
+		:global(body:has(#home-feed)) .brand:is(:hover, :focus-visible) .brand-name {
+			animation: shine-again .85s ease-in-out;
+		}
+		@keyframes shine {
+			from { background-position: 100% center; }
+			24%, to { background-position: 0 center; }
+		}
+		@keyframes shine-again {
+			from { background-position: 100% center; }
+			to { background-position: 0 center; }
+		}
+		/* 沿文字中线分开上下半幅，两边向内折叠后回弹。 */
+		:global(body:has(#home-feed)) .direct:is(:hover, :focus-visible) .fold {
+			visibility: hidden;
+			position: relative;
+			perspective: 85px;
+			line-height: 22px;
+		}
+		:global(body:has(#home-feed)) .direct:is(:hover, :focus-visible) .fold::before,
+		:global(body:has(#home-feed)) .direct:is(:hover, :focus-visible) .fold::after {
+			visibility: visible;
+			position: absolute;
+			inset: 0;
+			content: attr(data-label);
+			clip-path: inset(0 0 50%);
+			animation: fold-label .53s ease-in-out;
+		}
+		:global(body:has(#home-feed)) .direct:is(:hover, :focus-visible) .fold::after {
+			--fold-side: -1;
+			clip-path: inset(50% 0 0);
+		}
+		@keyframes fold-label {
+			35% { transform: rotateX(calc(76deg * var(--fold-side, 1))); opacity: .42; }
+			73% { transform: rotateX(calc(-22deg * var(--fold-side, 1))); }
+		}
 	}
 	nav {
 		padding: 4px 6px;
@@ -172,7 +224,9 @@ const activeMore = extra.some((link) => current(link.url));
 		padding: 0 13px;
 		height: calc(var(--nav-height) - 8px);
 		gap: 6px;
+		transition: color .18s, background .18s, transform .3s var(--spring);
 	}
+	.direct:active, summary:active { transform: scale(.95); }
 	.direct svg,
 	summary svg {
 		width: 16px;
@@ -181,13 +235,13 @@ const activeMore = extra.some((link) => current(link.url));
 	.direct[aria-current],
 	summary.selected,
 	.menu-list a[aria-current] {
-		background: #faf9f5;
+		background: linear-gradient(170deg, #fff, #d3d3d9);
 		color: #121211;
 	}
 	.direct:not([aria-current]):hover,
 	summary:hover,
 	.brand:hover {
-		background: #323232;
+		background: #36363c;
 		color: white;
 	}
 	details {
@@ -220,10 +274,16 @@ const activeMore = extra.some((link) => current(link.url));
 	.menu-list a:hover,
 	.menu-list a:focus-visible {
 		background: #353533;
+		color: white;
 	}
 	.small,
 	.menu-list .small {
 		display: none;
+	}
+	@media (min-width: 1281px) and (max-width: 1390px) {
+		:global(body:has(#home-feed) .home-nav:has(discovery-search[expanded])) nav {
+			transform: translateX(-48px);
+		}
 	}
 	@media (max-width: 1280px) {
 		:global(.home-nav:has(discovery-search[expanded])) nav {
@@ -267,12 +327,17 @@ const activeMore = extra.some((link) => current(link.url));
 		}
 	}
 	@media (max-width: 480px) {
-		.nav-actions { gap: 4px; }
 		.home-nav {
 			grid-template-columns: auto 1fr auto;
 		}
 		nav {
 			justify-self: center;
 		}
+	}
+	@media (max-width: 360px) {
+		.brand img, summary svg:last-child { display: none; }
+	}
+	@media (min-width: 941px) {
+		#home-menu.mobile-only { display: none; }
 	}
 </style>

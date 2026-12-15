@@ -1,11 +1,16 @@
 import type { GalleryConfig } from "@/types/galleryConfig";
 
 export const galleryConfig: GalleryConfig = {
+	host: {
+		origin: "https://tu.87651818.xyz",
+		directory: "pic/blog",
+		limit: 120,
+	},
 	albums: [
 		{
 			id: "blog-art",
 			name: "博客画廊",
-			description: "首页轮播的两幅油画。",
+			description: "曾在首页轮播的两幅油画。",
 			date: "2026-11-20",
 			tags: ["油画", "博客"],
 		},

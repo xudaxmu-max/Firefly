@@ -23,7 +23,7 @@ const className = Astro.props.class;
     <DitherAvatar>
     <ImageWrapper
       src={profileConfig.avatar || ""}
-      alt="huazai666 的头像"
+      alt={profileConfig.name + " 的头像"}
       class="profile-avatar-image mx-auto lg:w-full h-full lg:mt-0"
       loading="eager"
       fetchpriority="high"

@@ -5,88 +5,23 @@ import {
 	NavBarSearchMethod,
 } from "../types/navBarConfig";
 
-import { commentConfig } from "./commentConfig";
-import { siteConfig } from "./siteConfig";
-
 // ============================================================================
 // 导航栏配置 - 根据顺序动态生成导航栏链接
 // NavBar Configuration - Dynamically generate navigation bar links based on order
 // ============================================================================
 const getDynamicNavBarConfig = (): NavBarConfig => {
-	// 基础导航栏链接
-	const links: NavBarLink[] = [];
-
-	// 主页
-	links.push(LinkPresets.Home);
-
-	// 文章及其子菜单
-	links.push({
-		name: "文章",
-		url: "#",
-		icon: "material-symbols:article",
-		children: [
-			// 归档
-			LinkPresets.Archive,
-
-			// 分类
-			LinkPresets.Categories,
-
-		],
-	});
-
-	if (siteConfig.pages.guestbook && commentConfig.type !== "none") {
-		links.push({
-			name: "社交",
-			url: "#",
-			icon: "material-symbols:group",
-			children: [LinkPresets.Guestbook],
-		});
-	}
-
-	// 关于及其子菜单
-	links.push({
-		name: "关于",
-		url: "#",
-		icon: "material-symbols:info",
-		children: [LinkPresets.About],
-	});
-
-	links.push({
-		name: "链接",
-		url: "#",
-		icon: "material-symbols:link",
-		children: [
-			{ name: "RSS 订阅", url: "/rss/", icon: "fa7-solid:rss" },
-		],
-	});
-
-	links.push(
-		{ ...LinkPresets.Anime, name: "番剧" },
-		{ ...LinkPresets.Booknav, name: "网址导航" },
+	const links: NavBarLink[] = [
+		LinkPresets.Home,
+		{ ...LinkPresets.Archive, name: "文章" },
 		LinkPresets.Gallery,
+		LinkPresets.Booknav,
 		{
-			name: "更多",
-			url: "#",
-			icon: "material-symbols:apps",
-			children: [
-				{
-					name: "时间线",
-					url: "/timeline/",
-					icon: "material-symbols:timeline",
-				},
-				{
-					name: "项目",
-					url: "/projects/",
-					icon: "material-symbols:folder-open-rounded",
-				},
-				{
-					name: "技能",
-					url: "/skills/",
-					icon: "material-symbols:construction",
-				},
-			],
+			name: "实验室",
+			url: "/projects/",
+			icon: "nav-lab",
 		},
-	);
+		{ ...LinkPresets.Anime, name: "番剧" },
+	];
 
 	return { links } as NavBarConfig;
 };
@@ -115,7 +50,7 @@ export const LinkPresets: Record<string, NavBarLink> = {
 	Archive: {
 		name: "归档",
 		url: "/archive/",
-		icon: "material-symbols:archive",
+		icon: "nav-journal",
 	},
 	Categories: {
 		name: "分类",
@@ -159,7 +94,7 @@ export const LinkPresets: Record<string, NavBarLink> = {
 	Gallery: {
 		name: "相册",
 		url: "/gallery/",
-		icon: "material-symbols:photo-library",
+		icon: "nav-photos",
 		pageKey: "gallery",
 	},
 	Anime: {
@@ -169,9 +104,9 @@ export const LinkPresets: Record<string, NavBarLink> = {
 		pageKey: "anime",
 	},
 	Booknav: {
-		name: "书签导航",
+		name: "导航",
 		url: "/booknav/",
-		icon: "material-symbols:bookmarks",
+		icon: "nav-compass",
 		pageKey: "booknav",
 	},
 };

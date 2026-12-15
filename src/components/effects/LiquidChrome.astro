@@ -1,0 +1,71 @@
+<site-chrome aria-hidden="true"><canvas></canvas></site-chrome>
+
+<script>
+	import { mountLiquidChrome } from "./LiquidChrome.js";
+
+	// 背景在 Swup 容器之外常驻，翻页时只切换渲染模式。
+	class SiteChrome extends HTMLElement {
+		private cleanup?: () => void;
+
+		connectedCallback() {
+			const root = document.documentElement;
+			const canvas = this.querySelector("canvas")!;
+			const motion = matchMedia("(prefers-reduced-motion: reduce)");
+			let release: (() => void) | undefined;
+			let state = "";
+
+			const refresh = () => {
+				const enabled = root.dataset.wallpaperMode === "overlay" &&
+					!document.querySelector("#post-container, photo-wall");
+				const light = !root.classList.contains("dark");
+				const animated = !!document.getElementById("home-feed") && !motion.matches;
+				const next = [enabled, light, animated].join("-");
+				if (next === state) return;
+				state = next;
+				release?.();
+				release = undefined;
+				if (enabled) {
+					release = mountLiquidChrome(this, canvas, light, animated, () => {
+						state = "";
+						refresh();
+					});
+				}
+			};
+			const observer = new MutationObserver(refresh);
+			observer.observe(root, { attributeFilter: ["class", "data-wallpaper-mode"] });
+			document.addEventListener("swup:content:replace", refresh);
+			motion.addEventListener("change", refresh);
+			refresh();
+			this.cleanup = () => {
+				release?.();
+				observer.disconnect();
+				document.removeEventListener("swup:content:replace", refresh);
+				motion.removeEventListener("change", refresh);
+			};
+		}
+		disconnectedCallback() { this.cleanup?.(); }
+	}
+	if (!customElements.get("site-chrome")) customElements.define("site-chrome", SiteChrome);
+</script>
+
+<style>
+	site-chrome {
+		position: fixed;
+		inset: 0;
+		pointer-events: none;
+		opacity: 0;
+		transition: opacity .55s;
+	}
+	canvas { display: block; width: 100%; height: 100%; }
+	site-chrome[data-ready] { opacity: .13; }
+	:global(body:has(#home-feed)) site-chrome[data-ready] {
+		position: absolute;
+		height: min(100lvh, 980px);
+		opacity: 1;
+		background: var(--page-bg);
+		mask-image: linear-gradient(black 65%, transparent);
+	}
+	:global(body:has(#home-feed)) canvas {
+		mask-image: linear-gradient(black, #000c 36%, #0007 75%, #0004);
+	}
+</style>

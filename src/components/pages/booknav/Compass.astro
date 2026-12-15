@@ -1,0 +1,85 @@
+---
+const ticks = Array.from({ length: 72 }, (_, i) => i * 5);
+---
+
+<svg viewBox="0 0 670 250" fill="none" aria-hidden="true" focusable="false">
+	<defs>
+		<linearGradient id="compass-steel" x1="0" y1="0" x2="0.85" y2="0.45">
+			<stop stop-color="#191b22" />
+			<stop offset=".18" stop-color="#eff1f7" />
+			<stop offset=".29" stop-color="#52555f" />
+			<stop offset=".49" stop-color="#08090b" />
+			<stop offset=".74" stop-color="#f6f8ff" />
+			<stop offset="1" stop-color="#34353c" />
+		</linearGradient>
+		<radialGradient id="compass-dial" cx="35%" cy="24%" r="74%">
+			<stop stop-color="#45464f" />
+			<stop offset=".7" stop-color="#1d1e25" />
+			<stop offset="1" stop-color="#101115" />
+		</radialGradient>
+		<path id="compass-star" d="M0-7 Q.6-.6 7 0 Q.6.6 0 7 Q-.6.6-7 0 Q-.6-.6 0-7" />
+	</defs>
+	<g transform="translate(338 124)">
+		<g stroke="currentColor" stroke-width=".8" opacity=".4">
+			<ellipse rx="304" ry="76" transform="rotate(-15)" />
+			<ellipse rx="236" ry="86" transform="rotate(14)" stroke-dasharray="3 6" />
+			<circle r="122" stroke-dasharray="1 6" />
+		</g>
+		<g fill="currentColor">
+			<use href="#compass-star" x="-226" y="-22" />
+			<use href="#compass-star" x="180" y="74" />
+			<circle r="2.7" cx="278" cy="-42" />
+			<circle r="2" cx="-168" cy="-89" />
+			<circle r="2" cx="142" cy="-108" />
+		</g>
+		<g fill="#ff754f">
+			<circle r="5" cx="-198" cy="108" />
+			<circle r="5" cx="200" cy="-108" />
+		</g>
+		<g transform="rotate(-12) scale(1 .87)">
+			<circle cy="9" r="121" fill="url(#compass-steel)" />
+			<circle r="121" fill="#16171c" stroke="#8f9199" />
+			<circle r="116" stroke="url(#compass-steel)" stroke-width="9" />
+			<circle r="110" fill="url(#compass-dial)" stroke="#050508" stroke-width="3" />
+			<circle r="107" stroke="#b8bbc6" stroke-opacity=".45" />
+			<circle r="63" stroke="#b8bbc6" stroke-opacity=".26" />
+			<path d="M0-63V63M-63 0H63M-44-44L44 44M44-44L-44 44" stroke="#b8bbc6" stroke-opacity=".3" />
+			{ticks.map((deg) => (
+				<path transform={`rotate(${deg})`} d={deg % 30 ? "M0 -102v5" : "M0 -102v11"} stroke={deg === 0 ? "#ff754f" : "#e7e7ef"} stroke-opacity={deg % 30 ? .48 : 1} stroke-width={deg % 30 ? 1 : 2} />
+			))}
+			<g fill="#f3f4fb" font-size="13" font-weight="650" text-anchor="middle">
+				<text y="-75" fill="#ff855e">N</text>
+				<text x="80" y="5">E</text>
+				<text y="84">S</text>
+				<text x="-80" y="5">W</text>
+			</g>
+			<g class="needle">
+				<path d="M0-86 19 5 0 96-19 5Z" fill="black" opacity=".45" />
+				<path d="M0-90 18 0H-18Z" fill="#ff5d37" />
+				<path d="M0-90V0H-18Z" fill="#ffa180" />
+				<path d="M0 90 18 0H-18Z" fill="#aaaeb9" />
+				<path d="M0 90V0H-18Z" fill="white" />
+				<circle r="14" fill="#21232e" stroke="url(#compass-steel)" stroke-width="4" />
+				<circle r="5" fill="#fafafa" />
+			</g>
+		</g>
+	</g>
+</svg>
+
+<style>
+	svg {
+		display: block;
+		width: 100%;
+		color: var(--ink);
+		overflow: visible;
+	}
+	.needle { transform: rotate(48deg); }
+	@media (prefers-reduced-motion: no-preference) {
+		.needle { animation: find-north 1.5s cubic-bezier(.25,.8,.25,1) both; }
+	}
+	@keyframes find-north {
+		0% { transform: rotate(-58deg); }
+		48% { transform: rotate(64deg); }
+		75% { transform: rotate(42deg); }
+	}
+</style>

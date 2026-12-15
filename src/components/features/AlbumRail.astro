@@ -1,0 +1,378 @@
+---
+import { idleWave, waveWidth } from "./album-waveform";
+---
+
+<album-rail role="region" aria-label="音乐播放器" data-pagefind-ignore>
+	<div class="fan" role="group" aria-label="专辑封面，左右方向键切歌">
+		{[-3, -2, -1, 0, 1, 2, 3].map((offset) => (
+			<button
+				type="button"
+				class="sleeve"
+				data-offset={offset}
+				disabled
+				tabindex="-1"
+				aria-hidden="true"
+			>
+				<span class="vinyl" aria-hidden="true"></span>
+				<span class="jacket" aria-hidden="true">
+					<svg viewBox="0 0 24 24" fill="currentColor">
+						<path d="M19 2v14.5a3.5 3.5 0 1 1-2-3.16V7.5l-10 2v9a3.5 3.5 0 1 1-2-3.16V5Z" />
+					</svg>
+					<img alt="" draggable="false" referrerpolicy="no-referrer" />
+				</span>
+			</button>
+		))}
+	</div>
+	<div class="caption" aria-live="polite" aria-atomic="true">
+		<strong>正在载入歌单…</strong>
+		<span></span>
+	</div>
+	<div class="transport">
+		<button type="button" class="previous" aria-label="上一首" disabled>
+			<svg aria-hidden="true" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6" /></svg>
+		</button>
+		<button type="button" class="play" aria-label="播放" disabled>
+			<svg aria-hidden="true" viewBox="0 0 24 24">
+				<path class="triangle" d="M7.5 4.7a1 1 0 0 1 1.5-.86l11 7.3a1 1 0 0 1 0 1.72L9 20.16a1 1 0 0 1-1.5-.86Z" />
+				<path class="pause" d="M6 5h4v14H6zM14 5h4v14h-4z" />
+			</svg>
+		</button>
+		<button type="button" class="next" aria-label="下一首" disabled>
+			<svg aria-hidden="true" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6" /></svg>
+		</button>
+	</div>
+	<div class="seek">
+		<span>0:00</span>
+		<div class="scrubber">
+			<svg viewBox={`0 0 ${waveWidth} 24`} preserveAspectRatio="none" aria-hidden="true">
+				<defs>
+					<linearGradient id="album-rail-rose">
+						<stop stop-color="var(--rose)" />
+						<stop offset=".55" stop-color="var(--petal)" />
+						<stop offset="1" stop-color="var(--rose)" />
+					</linearGradient>
+					<path id="album-rail-ticks" d={idleWave} />
+				</defs>
+				<use href="#album-rail-ticks" stroke="currentColor" opacity=".38" />
+				<use href="#album-rail-ticks" class="played" stroke="url(#album-rail-rose)" />
+			</svg>
+			<input type="range" min="0" max="0" value="0" step="1" disabled aria-label="播放进度" />
+			<span class="preview" aria-hidden="true"></span>
+		</div>
+		<span>0:00</span>
+	</div>
+</album-rail>
+
+<script>
+	import { AlbumRail } from "./AlbumRail";
+	if (!customElements.get("album-rail")) customElements.define("album-rail", AlbumRail);
+</script>
+
+<style>
+	album-rail {
+		--rose: #a72358;
+		--petal: #ee568f;
+		container-type: inline-size;
+		position: relative;
+		isolation: isolate;
+		display: flex;
+		align-items: center;
+		flex-direction: column;
+		justify-content: center;
+		min-width: 0;
+		color: var(--ink);
+	}
+	:global(html.dark) album-rail { --rose: #ff92b7; --petal: #ffc2d7; }
+	/* 壁纸明暗变化时，给文字与进度条留出稳定的对比度。 */
+	album-rail::before {
+		content: "";
+		position: absolute;
+		bottom: -1.2rem;
+		height: 11rem;
+		width: min(106%, 27rem);
+		z-index: -1;
+		pointer-events: none;
+		border-radius: 30%;
+		background: color-mix(in srgb, var(--page-bg) 88%, transparent);
+		filter: blur(1.35rem);
+	}
+	button {
+		display: grid;
+		place-items: center;
+		cursor: pointer;
+		padding: 0;
+	}
+	button:disabled { cursor: default; }
+	.fan {
+		--size: min(32cqi, clamp(154px, 12vw, 192px));
+		position: relative;
+		isolation: isolate;
+		width: calc(var(--size) * 3.1);
+		height: calc(var(--size) * 1.04);
+		touch-action: pan-y pinch-zoom;
+		user-select: none;
+	}
+	.sleeve {
+		--x: 0%;
+		--y: 0%;
+		--angle: 0deg;
+		--scale: 1;
+		--side: 1;
+		--tone: #7557b8;
+		--contrast: #fa9ca8;
+		z-index: 4;
+		position: absolute;
+		top: 50%;
+		left: 50%;
+		translate: -50% -50%;
+		width: var(--size);
+		aspect-ratio: 1;
+		border-radius: 6%;
+		transform: translate(calc(var(--x) * var(--side)), var(--y)) rotate(calc(var(--angle) * var(--side))) scale(var(--scale));
+	}
+	.sleeve[data-offset^="-"] { --side: -1; }
+	.sleeve:is([data-offset="-1"], [data-offset="1"]) {
+		--x: 55%; --y: 2%; --angle: 8deg; --scale: .84;
+		z-index: 3;
+	}
+	.sleeve:is([data-offset="-2"], [data-offset="2"]) {
+		--x: 80%; --y: 6%; --angle: 12deg; --scale: .74;
+		z-index: 2;
+	}
+	.sleeve:is([data-offset="-3"], [data-offset="3"]) {
+		--x: 99%; --y: 10%; --angle: 16deg; --scale: .65;
+		z-index: 1;
+	}
+	.sleeve[data-offset="-3"] { --tone: #306567; --contrast: #b4deb1; }
+	.sleeve[data-offset="-2"] { --tone: #121222; --contrast: #8b84ab; }
+	.sleeve[data-offset="-1"] { --tone: #773954; --contrast: #fd997c; }
+	.sleeve[data-offset="1"] { --tone: #154859; --contrast: #84e1e9; }
+	.sleeve[data-offset="2"] { --tone: #c64c36; --contrast: #fac776; }
+	.sleeve[data-offset="3"] { --tone: #312462; --contrast: #9497f0; }
+	.jacket, .vinyl {
+		display: grid;
+		position: absolute;
+		place-items: center;
+		inset: 0;
+		pointer-events: none;
+		box-shadow: 0 .45rem 1rem -.35rem #0006, 0 0 0 1px #fff1 inset;
+	}
+	.jacket {
+		overflow: hidden;
+		border-radius: inherit;
+		background:
+			repeating-radial-gradient(circle at 40% 70%, #ffffff24 0 1px, transparent 1px 5px),
+			radial-gradient(ellipse at 25% 15%, var(--contrast), transparent 57%),
+			linear-gradient(130deg, var(--tone) 60%, #15121e);
+	}
+	.jacket::after {
+		content: "";
+		position: absolute;
+		inset: 0;
+		background: linear-gradient(110deg, #fffe 0, #ffffff12 1%, transparent 45%);
+		border-radius: inherit;
+		box-shadow: inset 0 0 0 1px #fff2;
+	}
+	.jacket svg { width: 21%; color: #fff9; }
+	.sleeve:disabled .jacket svg { display: none; }
+	.jacket img {
+		position: absolute;
+		inset: 0;
+		height: 100%;
+		width: 100%;
+		object-fit: cover;
+		opacity: 0;
+	}
+	.jacket img.ready { opacity: 1; }
+	.vinyl {
+		inset: 2%;
+		border-radius: 50%;
+		background:
+			repeating-radial-gradient(circle, #fff1 0 1px, transparent 1px 3px),
+			conic-gradient(from 15deg, #101015, #55535d 10%, #0d0c10 20% 43%, #4e4b55 55%, #101015 68%);
+		box-shadow: inset 0 0 0 2px #16161a, inset 0 0 0 3px #ffffff21, 0 3px 12px #0005;
+	}
+	.vinyl::before {
+		content: "";
+		width: 34%;
+		aspect-ratio: 1;
+		border-radius: 50%;
+		background:
+			radial-gradient(circle, #15151b 0 7%, #ffffffaa 7% 9%, transparent 9%),
+			conic-gradient(#fd8eb1, #c2abff 65%, #ffd0a8 65% 80%, #fd8eb1 80%);
+	}
+	album-rail[data-playing] .sleeve[data-offset="0"] { --x: -17%; }
+	album-rail[data-playing] .sleeve[data-offset="0"] .vinyl {
+		translate: 65% 0;
+		pointer-events: auto;
+	}
+	album-rail[data-playing] .sleeve[data-offset="1"] { --x: 65%; }
+	album-rail[data-playing] .sleeve[data-offset="2"] { --x: 89%; }
+	album-rail[data-playing] .sleeve[data-offset="3"] { --x: 108%; }
+
+	.caption {
+		display: grid;
+		margin-top: .55rem;
+		gap: .08rem;
+		width: min(96%, 34rem);
+		text-align: center;
+	}
+	.caption > * {
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		line-height: 1.35;
+	}
+	.caption strong { font-size: .96rem; font-weight: 650; }
+	.caption span { font-size: .78rem; color: var(--silver); min-height: 1.35em; }
+	.transport {
+		display: flex;
+		justify-content: space-between;
+		align-items: center;
+		gap: .5rem;
+		width: min(100%, 21.5rem);
+		margin-top: .35rem;
+	}
+	.transport button {
+		border-radius: 50%;
+		width: 2.25rem;
+		height: 2.25rem;
+		color: var(--silver);
+	}
+	.transport button:disabled { opacity: .38; }
+	.transport button:enabled:hover { color: var(--ink); }
+	.transport svg { width: 1.15rem; height: 1.15rem; }
+	.previous svg, .next svg {
+		fill: none;
+		stroke: currentColor;
+		stroke-width: 1.8;
+		stroke-linecap: round;
+		stroke-linejoin: round;
+	}
+	.transport .play {
+		color: var(--rose);
+		fill: currentColor;
+		background: color-mix(in srgb, var(--rose) 19%, transparent);
+	}
+	.transport .play:enabled:hover { background: color-mix(in srgb, var(--rose) 31%, transparent); }
+	album-rail:not([data-playing]) .pause,
+	album-rail[data-playing] .triangle { display: none; }
+	.seek {
+		display: flex;
+		align-items: center;
+		gap: .65rem;
+		width: min(100%, 20.6rem);
+		color: var(--silver);
+		font-size: .7rem;
+		font-variant-numeric: tabular-nums;
+	}
+	.scrubber {
+		--fill: 0%;
+		--thumb: .75rem;
+		position: relative;
+		flex: 1;
+		min-width: 0;
+		height: 2rem;
+	}
+	.scrubber svg {
+		position: absolute;
+		inset: 0;
+		margin: auto;
+		width: 100%;
+		height: 1.5rem;
+		stroke-width: 2;
+		stroke-linecap: round;
+		pointer-events: none;
+	}
+	.played {
+		clip-path: inset(0 calc(100% - var(--fill)) 0 0);
+		filter: drop-shadow(0 0 2px color-mix(in srgb, var(--petal) 52%, transparent));
+	}
+	input {
+		--glass: radial-gradient(circle at 32% 24%, white 4%, transparent 33%),
+			linear-gradient(150deg, #ffc3da, var(--rose) 75%, #f460a1);
+		--glow: inset 0 0 2px white, 0 1px 3px #290a2138,
+			0 0 9px color-mix(in srgb, var(--petal) 68%, transparent);
+		/* 原生滑块的行程会扣掉指示点宽度，两侧各补一半，使轨迹与刻度对齐。 */
+		position: absolute;
+		left: calc(var(--thumb) / -2);
+		width: calc(100% + var(--thumb));
+		height: 100%;
+		margin: 0;
+		padding: 0;
+		border: 0;
+		background: transparent;
+		cursor: pointer;
+		appearance: none;
+		touch-action: pan-y pinch-zoom;
+	}
+	input:disabled { cursor: default; }
+	input:focus-visible {
+		outline: 2px solid var(--rose);
+		outline-offset: 1px;
+		border-radius: .5rem;
+	}
+	input::-webkit-slider-thumb {
+		appearance: none;
+		box-sizing: border-box;
+		width: var(--thumb);
+		height: var(--thumb);
+		border-radius: 50%;
+		border: 1px solid #fffc;
+		background: var(--glass);
+		box-shadow: var(--glow);
+	}
+	input::-moz-range-thumb {
+		box-sizing: border-box;
+		width: var(--thumb);
+		height: var(--thumb);
+		border-radius: 50%;
+		border: 1px solid #fffc;
+		background: var(--glass);
+		box-shadow: var(--glow);
+	}
+	input:disabled::-webkit-slider-thumb { opacity: 0; }
+	input:disabled::-moz-range-thumb { opacity: 0; }
+	.preview {
+		position: absolute;
+		top: calc(50% + .8rem);
+		translate: -50% 0;
+		padding: .2rem .5rem;
+		border-radius: 1rem;
+		background: var(--ink);
+		color: var(--page-bg);
+		box-shadow: 0 2px 9px #0002;
+		font-size: .72rem;
+		font-weight: 600;
+		line-height: 1.3;
+		font-variant-numeric: tabular-nums;
+		pointer-events: none;
+		opacity: 0;
+	}
+	input:enabled:is(:active, :focus-visible) + .preview:not(:empty) { opacity: 1; }
+	@media (hover: hover) {
+		input:enabled:hover + .preview:not(:empty) { opacity: 1; }
+	}
+	@media (pointer: coarse) {
+		.scrubber { height: 2.625rem; }
+	}
+	@media (prefers-reduced-motion: no-preference) {
+		.preview { transition: opacity .12s ease; }
+		.sleeve, .vinyl, .jacket, .fan, .transport button {
+			transition: transform .5s cubic-bezier(.22, 1.16, .36, 1), translate .5s ease, background-color .2s;
+		}
+		.jacket img { transition: opacity .24s; }
+		.sleeve:enabled:is(:hover, :focus-visible) .jacket { translate: 0 -3%; }
+		.transport button:enabled:active { transform: scale(.9); }
+		.fan.dragging { transition: none; cursor: grabbing; }
+		album-rail[data-playing][data-visible] .sleeve[data-offset="0"] .vinyl {
+			animation: spin-record 5s linear infinite;
+		}
+	}
+	@keyframes spin-record { to { rotate: 1turn; } }
+	@media (forced-colors: active) {
+		.scrubber svg { display: none; }
+		input { appearance: auto; }
+		.transport button { border: 1px solid ButtonText; }
+	}
+</style>

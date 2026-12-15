@@ -1,47 +1,22 @@
-import { createCipheriv, createHmac, pbkdf2Sync } from "node:crypto";
+import { getSecret } from "astro:env/server";
+import { createCipheriv, pbkdf2Sync, randomBytes } from "node:crypto";
 
-const PBKDF2_ITERATIONS = 100000;
-const SALT_LENGTH = 16;
-const IV_LENGTH = 12;
-const KEY_LENGTH = 32;
-
-/**
- * Derive deterministic bytes from a key and context string using HMAC-SHA256.
- */
-function deriveBytes(key: string, context: string, length: number): Buffer {
-	return createHmac("sha256", key).update(context).digest().subarray(0, length);
+export function postPassword(value: string): string | undefined {
+	if (!value.startsWith("env:")) return value;
+	// Only expose dedicated post secrets to the content renderer.
+	if (value !== "env:FUSHI_TIAOJI_PASSWORD") {
+		throw new Error("Unknown post password reference");
+	}
+	return getSecret("FUSHI_TIAOJI_PASSWORD");
 }
 
-/**
- * Encrypt HTML content with AES-256-GCM using PBKDF2-derived key.
- * Salt and IV are deterministic (derived from password + slug) so the same
- * inputs always produce the same ciphertext — this makes sessionStorage
- * password caching work reliably across page reloads.
- *
- * Output format: base64(salt[16] + iv[12] + authTag[16] + ciphertext)
- */
-export function encryptContent(
-	html: string,
-	password: string,
-	slug: string,
-): string {
-	const salt = deriveBytes(password, `salt:${slug}`, SALT_LENGTH);
-	const iv = deriveBytes(password, `iv:${slug}`, IV_LENGTH);
-	const key = pbkdf2Sync(
-		password,
-		salt,
-		PBKDF2_ITERATIONS,
-		KEY_LENGTH,
-		"sha256",
-	);
-
+// Wire format: salt[16] + iv[12] + authTag[16] + ciphertext.
+// Each build and each asset must use a fresh salt and nonce.
+export function encryptBytes(content: Uint8Array, password: string): Buffer {
+	const salt = randomBytes(16);
+	const iv = randomBytes(12);
+	const key = pbkdf2Sync(password, salt, 100000, 32, "sha256");
 	const cipher = createCipheriv("aes-256-gcm", key, iv);
-	const encrypted = Buffer.concat([
-		cipher.update(html, "utf8"),
-		cipher.final(),
-	]);
-	const authTag = cipher.getAuthTag();
-
-	const result = Buffer.concat([salt, iv, authTag, encrypted]);
-	return result.toString("base64");
+	const encrypted = Buffer.concat([cipher.update(content), cipher.final()]);
+	return Buffer.concat([salt, iv, cipher.getAuthTag(), encrypted]);
 }

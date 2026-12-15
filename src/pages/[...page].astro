@@ -1,13 +1,15 @@
 ---
 import type { GetStaticPaths } from "astro";
 import Pagination from "@/components/common/Pagination.astro";
-import ExploreWaves from "@/components/effects/ExploreWaves.astro";
+import HomeLatest from "@/components/layout/HomeLatest.astro";
 import PostPage from "@/components/layout/PostPage.astro";
 import { siteConfig } from "@/config";
 import MainGridLayout from "@/layouts/MainGridLayout.astro";
 import { getSortedPosts } from "@/utils/content-utils";
 export const getStaticPaths = (async ({ paginate }) => {
-	const allBlogPosts = await getSortedPosts();
+	const allBlogPosts = (await getSortedPosts()).sort(
+		(a, b) => b.data.published.getTime() - a.data.published.getTime(),
+	);
 	// 使用配置中的文章数量
 	const pageSize = siteConfig.pagination.postsPerPage;
 	return paginate(allBlogPosts, { pageSize });
@@ -20,13 +22,13 @@ const len = page.data.length;
 ---
 
 <MainGridLayout>
-  {len === 0 ? (
-    <p class="card-base p-6 text-center">暂无公开文章</p>
+  {page.currentPage === 1 ? (
+    <HomeLatest posts={page.data} />
   ) : (
     <PostPage page={page} />
   )}
   {
-    page.total > page.size && (
+    page.currentPage !== 1 && page.total > page.size && (
       <Pagination
         class="mx-auto onload-animation"
         page={page}
@@ -34,7 +36,6 @@ const len = page.data.length;
       />
     )
   }
-  {page.currentPage === 1 && <ExploreWaves />}
 </MainGridLayout>
 
 <script>

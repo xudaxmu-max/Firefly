@@ -1,0 +1,248 @@
+---
+import { readdir } from "node:fs/promises";
+import { profileConfig } from "@/config";
+
+// 只把日期放到首页，解锁时才按需请求该日的密文。
+const dates = (await readdir("public/work-log", { withFileTypes: true }))
+	.filter((day) => day.isDirectory() && /^\d{4}-\d{2}-\d{2}$/.test(day.name))
+	.map((day) => day.name);
+---
+
+<button type="button" class="basket" aria-label="废纸篓，查看过去的工作" title="过去的工作" aria-haspopup="dialog" aria-controls="receipt-history">
+	<svg viewBox="0 0 80 88" aria-hidden="true">
+		<defs>
+			<linearGradient id="bin-shell">
+				<stop stop-color="#141518"/><stop offset=".14" stop-color="#424348"/>
+				<stop offset=".33" stop-color="#2c2d32"/><stop offset=".76" stop-color="#17181d"/>
+				<stop offset=".95" stop-color="#25262b"/><stop offset="1" stop-color="#111216"/>
+			</linearGradient>
+			<linearGradient id="bin-edge" x2="0" y2="1">
+				<stop stop-color="#515257"/><stop offset=".28" stop-color="#303135"/><stop offset="1" stop-color="#131418"/>
+			</linearGradient>
+			<linearGradient id="bin-slip" x2=".15" y2="1">
+				<stop stop-color="#fffdf5"/><stop offset=".55" stop-color="#e6e2d9"/><stop offset="1" stop-color="#6b6765"/>
+			</linearGradient>
+			<pattern id="bin-mesh" width="6" height="6" patternUnits="userSpaceOnUse">
+				<path d="m0 0 6 6m0-6L0 6" stroke="#93969e" stroke-opacity=".35" stroke-width=".8"/>
+				<path d="M0 1 5 6M6 1 1 6" stroke="#050509" stroke-opacity=".8" stroke-width=".9"/>
+			</pattern>
+		</defs>
+		<ellipse cx="40" cy="81" rx="26" ry="5" fill="#000" opacity=".5"/>
+		<path d="M7 29q33-12 66 0v7H7Z" fill="#0b0b0e" stroke="#67676c"/>
+		<g class="scraps">
+			<g transform="rotate(-20 32 36)">
+				<path d="m18 9 3 2 3-2 3 2 3-2 3 2 3-2 3 2 3-2v32H18Z" fill="url(#bin-slip)"/>
+				<path d="M22 16h15m-15 4h10m-10 3h14m-14 3h8" stroke="#686562" stroke-width="1.4"/>
+			</g>
+			<g transform="rotate(19 49 36)">
+				<path d="m37 7 3 2 3-2 3 2 3-2 3 2 3-2 3 2 3-2v32H37Z" fill="url(#bin-slip)"/>
+				<path d="M41 14h16M41 24h16" stroke="#76736f" stroke-dasharray="2 1"/>
+				<path d="M42 16v6m3-6v6m2-6v6m3-6v6m4-6v6m2-6v6" stroke="#28282c" stroke-width="1.2"/>
+			</g>
+			<path d="m22 35 6-10 10-4 8 4 4 13Z" fill="#ebe7dd"/>
+			<path d="m28 25 9 2 1-6-4 12Z" fill="#c4c0b8"/>
+		</g>
+		<path d="M9 33h62l-6.7 44Q64 82 40 82t-24.3-5Z" fill="url(#bin-shell)" stroke="#838387" stroke-opacity=".65"/>
+		<path d="M12 37q28 6 56 0l-6 38q-22 5-44 0Z" fill="url(#bin-mesh)"/>
+		<path d="M7 29q33 9 66 0v6q-33 10-66 0Z" fill="url(#bin-edge)" stroke="#9d9ea3" stroke-opacity=".5"/>
+		<path d="M17 77q23 6 46 0" stroke="#76777d" stroke-opacity=".6" fill="none"/>
+	</svg>
+</button>
+<dialog id="receipt-history" class="history" aria-labelledby="receipt-heading" data-dates={dates.join(",")} data-pagefind-ignore>
+	<header>
+		<button type="button" class="back" aria-label="返回全部小票" hidden>
+			<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 5-7 7 7 7"/></svg>
+		</button>
+		<h2 id="receipt-heading">过去的工作</h2>
+		<button type="button" class="close-history" aria-label="关闭过去的工作" autofocus>
+			<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6"/></svg>
+		</button>
+	</header>
+	<div class="roll">
+		<div class="slips"></div>
+		<template>
+			<button type="button" class="slip">
+				<span class="byline"><b>{profileConfig.name}</b> / 每日工作</span>
+				<time></time>
+				<span class="summary">
+					<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2"/></svg>
+					<span></span>
+				</span>
+				<span class="stripes"></span>
+			</button>
+		</template>
+		<button type="button" class="older" hidden>更早的小票</button>
+	</div>
+	<section class="slip full" hidden>
+		<span class="byline"><b>{profileConfig.name}</b> / 每日工作</span>
+		<time></time>
+		<span class="unlocked" role="status" hidden>
+			<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0M12 15v2"/></svg>
+			已解锁
+		</span>
+		<form method="post" hidden>
+			<label for="journal-key">输入原工作日志密码</label>
+			<div>
+				<input id="journal-key" type="password" inputmode="numeric" pattern="[0-9]{6}" required maxlength="6" placeholder="六位数字" autocomplete="off" />
+				<button type="submit">解锁</button>
+			</div>
+			<span role="alert"></span>
+		</form>
+		<div class="lines" tabindex="-1"></div>
+		<span class="stripes"></span>
+	</section>
+</dialog>
+
+<style>
+	.basket {
+		display: block;
+		margin-left: 12px;
+		width: 66px;
+		border-radius: 12px;
+		background: none;
+		border: none;
+		padding: 0;
+		cursor: pointer;
+		filter: drop-shadow(0 6px 6px #0006);
+	}
+	.basket svg { width: 100%; }
+	.basket .scraps { transition: transform .32s cubic-bezier(.2,1.5,.4,1); }
+	.basket:is(:hover,:focus-visible) .scraps { transform: translateY(-5px); }
+	.history {
+		margin: auto;
+		padding: 0;
+		border: 1px solid #ffffff24;
+		border-radius: 1.8rem;
+		box-shadow: 0 25px 80px #0006;
+		color: #f6f5f3;
+		background: linear-gradient(140deg, #2b2c30, #111215 70%);
+		width: min(94vw, 60rem);
+		max-width: none;
+		max-height: 86dvh;
+		overflow-y: auto;
+		overscroll-behavior: contain;
+		scrollbar-width: none;
+	}
+	.history[open] { display: block; }
+	.history::backdrop { background: #0606089c; backdrop-filter: blur(12px); }
+	:global(html:has(#receipt-history[open])) { overflow: hidden; }
+	.history [hidden] { display: none; }
+	header {
+		position: sticky;
+		top: 0;
+		z-index: 2;
+		background: #212226f2;
+		backdrop-filter: blur(10px);
+		display: flex;
+		align-items: center;
+		gap: .75rem;
+		padding: 1.1rem clamp(1rem, 3vw, 2rem);
+		border-bottom: 1px solid #ffffff17;
+	}
+	h2 { font-size: 1.23rem; font-weight: 650; }
+	.history button { cursor: pointer; }
+	header button, .older {
+		color: inherit;
+		display: grid;
+		height: 2.25rem;
+		place-items: center;
+		border-radius: 2rem;
+		background: #ffffff14;
+	}
+	header button { width: 2.25rem; }
+	header button:hover, .older:hover { background: #ffffff25; }
+	.close-history { margin-left: auto; }
+	.older { margin: 0 auto 1.5rem; padding-inline: 1.5rem; }
+	.history svg {
+		width: 1.2rem;
+		fill: none;
+		stroke: currentColor;
+		stroke-width: 1.9;
+		stroke-linecap: round;
+	}
+	.slips {
+		display: grid;
+		grid-template-columns: repeat(3, minmax(0, 1fr));
+		gap: clamp(1rem, 2.6vw, 1.85rem);
+		padding: clamp(1.15rem, 3.5vw, 2rem);
+	}
+	.slip {
+		display: grid;
+		gap: .5rem;
+		min-width: 0;
+		align-content: start;
+		background: var(--stock);
+		color: #323135;
+		text-align: center;
+		padding: 1.4rem 1.1rem;
+		font: 500 .86rem/1.6 ui-monospace, "SFMono-Regular", Menlo, monospace;
+		mask:
+			conic-gradient(from 135deg at 50% 0, black 90deg, transparent 0) top / 10px 5px repeat-x,
+			linear-gradient(black 0 0) center / 100% calc(100% - 9.5px) no-repeat,
+			conic-gradient(from -45deg at 50% 100%, black 90deg, transparent 0) bottom / 10px 5px repeat-x;
+		transition: transform .25s var(--spring);
+	}
+	.slip:focus-visible { outline: 3px solid #525156 !important; outline-offset: -9px !important; }
+	.byline { font: 650 .78rem/1.4 system-ui, sans-serif; letter-spacing: .1em; }
+	.byline b { letter-spacing: .18em; }
+	.slip time { letter-spacing: .045em; font-weight: 600; font-size: 1.14rem; }
+	.summary {
+		border-block: 1px dashed #605b5370;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		gap: .35rem;
+		min-height: 5.5rem;
+		color: #635f58;
+	}
+	.summary span {
+		overflow-wrap: anywhere;
+		display: -webkit-box;
+		-webkit-line-clamp: 3;
+		-webkit-box-orient: vertical;
+		overflow: hidden;
+	}
+	.stripes { width: min(60%, 10rem); height: 1rem; margin: .2rem auto 0; background: var(--bars); }
+	.full { margin: 1.7rem auto; width: min(92%, 39rem); padding: 2rem clamp(1.1rem, 5vw, 2.6rem); }
+	form, .lines:not(:empty) {
+		border-block: 1px dashed #605b5370;
+		margin-block: .55rem;
+		padding-block: 1.3rem;
+	}
+	.unlocked { display: flex; justify-content: center; gap: .3rem; align-items: center; font-size: .8rem; color: #535349; }
+	.unlocked svg { width: 1rem; }
+	.lines { min-width: 0; text-align: left; font-size: 1rem; line-height: 1.85; overflow-wrap: anywhere; }
+	.lines:focus { outline: none; }
+	.lines :global(.no-record) { text-align: center; }
+	.lines :global(.no-record p) { margin-top: .5rem; font-size: .9rem; color: #635f58; }
+	.lines :global(:is(h2,h3)) { font-size: 1.15em; font-weight: 700; }
+	.lines > :global(* + *) { margin-top: 1rem; }
+	.lines :global(img) { max-width: 100%; height: auto; }
+	.lines :global(a) { color: inherit; text-decoration: underline; }
+	form > div { display: flex; max-width: 19rem; margin: .8rem auto 0; gap: .6rem; }
+	input, form button {
+		border-radius: .65rem;
+		font: inherit;
+		padding: .65rem 1rem;
+	}
+	input { min-width: 0; flex: 1; border: 1px solid #25252438; background: #fff8; color: #222; }
+	form button { background: #222327; color: #fff; }
+	form button:disabled { cursor: wait; }
+	form [role=alert]:not(:empty) { display: block; margin-top: .8rem; color: #973622; }
+	@media (prefers-reduced-motion: no-preference) {
+		.slips button:nth-child(3n+1) { transform: rotate(-1deg); }
+		.slips button:nth-child(3n+2) { transform: rotate(1deg); }
+		.slips button.slip:is(:hover,:focus-visible) { transform: translateY(-4px); }
+	}
+	@media (max-width: 47rem) {
+		.slips { grid-template-columns: repeat(2,minmax(0,1fr)); }
+	}
+	@media (max-width: 34rem) {
+		.slips { gap: .85rem; padding: 1rem; }
+		.slips .slip { padding: 1.05rem .45rem; gap: .3rem; }
+		.slips .byline { font-size: .61rem; }
+		.slips time { font-size: .88rem; }
+		.summary { font-size: .73rem; min-height: 4.3rem; }
+		.summary svg { width: 1rem; }
+	}
+</style>

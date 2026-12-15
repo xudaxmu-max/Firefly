@@ -9,191 +9,225 @@ interface Props {
 }
 
 let { anime, onclose }: Props = $props();
+let failedPoster = $state<string | null>(null);
+const year = $derived(anime?.date?.match(/^\d{4}(?=-|$)/)?.[0]);
 
-/** 将元素挂载到 body，脱离 overflow:hidden 容器 */
-function portal(node: HTMLElement) {
-	document.body.appendChild(node);
+function present(dialog: HTMLDialogElement) {
+	const opener = document.activeElement;
+	const close = () => dialog.close();
+	const notify = () => onclose();
+	let outside = false;
+	const start = (event: PointerEvent) => {
+		outside = event.target === dialog;
+	};
+	const dismiss = (event: MouseEvent) => {
+		if (outside && event.target === dialog) close();
+	};
+	dialog.addEventListener("pointerdown", start);
+	dialog.addEventListener("click", dismiss);
+	dialog.addEventListener("close", notify);
+	document.addEventListener("swup:visit:start", close);
+	dialog.showModal();
+
 	return {
 		destroy() {
-			node.remove();
+			document.removeEventListener("swup:visit:start", close);
+			dialog.removeEventListener("pointerdown", start);
+			dialog.removeEventListener("click", dismiss);
+			dialog.removeEventListener("close", notify);
+			if (dialog.open) dialog.close();
+			if (
+				opener instanceof HTMLElement &&
+				opener.isConnected &&
+				document.activeElement === document.body
+			) {
+				opener.focus({ preventScroll: true });
+			}
 		},
 	};
 }
-
-function handleBackdropClick(e: MouseEvent) {
-	if (e.target === e.currentTarget) {
-		onclose();
-	}
-}
-
-function handleKeydown(e: KeyboardEvent) {
-	if (e.key === "Escape") {
-		onclose();
-	}
-}
-
-const SEASON_TYPE_I18N: Record<number, I18nKey> = {
-	1: I18nKey.animeTypeAnime,
-	2: I18nKey.animeTypeMovie,
-	3: I18nKey.animeTypeDocumentary,
-	4: I18nKey.animeTypeChinese,
-	5: I18nKey.animeTypeDrama,
-	7: I18nKey.animeTypeConcert,
-};
-
-const SEASON_TYPE_COLORS: Record<number, string> = {
-	1: "bg-blue-500",
-	2: "bg-purple-500",
-	3: "bg-emerald-500",
-	4: "bg-orange-500",
-	5: "bg-pink-500",
-	7: "bg-yellow-500",
-};
-
-function getTypeLabel(seasonType: number): string {
-	return i18n(SEASON_TYPE_I18N[seasonType] || I18nKey.animeTypeAnime);
-}
-
-function getTypeColor(seasonType: number): string {
-	return SEASON_TYPE_COLORS[seasonType] || "bg-gray-500";
-}
 </script>
 
-<svelte:window onkeydown={handleKeydown} />
-
 {#if anime}
-	<div
-		use:portal
-		class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
-		onclick={handleBackdropClick}
-		onkeydown={handleKeydown}
-		role="dialog"
-		aria-modal="true"
-		tabindex="-1"
-	>
-		<div class="relative w-full max-w-lg max-h-[90vh] overflow-hidden rounded-xl sm:rounded-2xl bg-(--card-bg) border border-(--line-divider) shadow-2xl animate-in scale-90 sm:scale-100">
-			<!-- 关闭按钮 -->
-			<button
-				class="absolute top-4 right-4 z-10 flex h-8 w-8 items-center justify-center rounded-full bg-black/50 text-white backdrop-blur-sm transition-colors hover:bg-black/70"
-				onclick={onclose}
-				aria-label={i18n(I18nKey.animeClose)}
-			>
-				<svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-					<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
-				</svg>
-			</button>
-
-			<!-- 内容区域 -->
-			<div class="flex flex-col md:flex-row">
-				<!-- 海报 -->
-				<div class="relative w-full md:w-64 lg:w-72 shrink-0 h-48 sm:h-64 md:aspect-auto md:h-auto bg-neutral-100 dark:bg-neutral-800 overflow-hidden">
-					{#if anime.poster}
-						<div class="lqip-placeholder absolute inset-0 pointer-events-none" style="background: var(--muted)" aria-hidden="true"></div>
-						<img
-							src={anime.poster}
-							alt={anime.title}
-							class="h-full w-full object-cover opacity-0 transition-opacity duration-500"
-							referrerpolicy="no-referrer"
-							crossorigin="anonymous"
-							onload={(e) => {
-								const img = e.currentTarget as HTMLElement;
-								img.style.opacity = '1';
-								const ph = img.parentElement?.querySelector('.lqip-placeholder');
-								if (ph) ph.classList.add('loaded');
-							}}
-						/>
-					{:else}
-						<div class="flex h-full min-h-[300px] items-center justify-center">
-							<svg class="h-16 w-16 text-neutral-300 dark:text-neutral-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-								<path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="m2.25 15.75 5.159-5.159a2.25 2.25 0 0 1 3.182 0l5.159 5.159m-1.5-1.5 1.409-1.409a2.25 2.25 0 0 1 3.182 0l2.909 2.909M3.75 21h16.5A2.25 2.25 0 0 0 22.5 18.75V5.25A2.25 2.25 0 0 0 20.25 3H3.75A2.25 2.25 0 0 0 1.5 5.25v13.5A2.25 2.25 0 0 0 3.75 21Z" />
-							</svg>
-						</div>
-					{/if}
-				</div>
-
-				<!-- 详情 -->
-				<div class="flex-1 p-4 sm:p-6 overflow-y-auto max-h-[60vh] md:max-h-none">
-					<!-- 标题 -->
-					<h2 class="mb-1 text-xl sm:text-2xl font-bold text-neutral-900 dark:text-neutral-100">
-						{anime.title}
-					</h2>
-					{#if anime.originalTitle && anime.originalTitle !== anime.title}
-						<p class="mb-4 text-sm text-neutral-500 dark:text-neutral-400">
-							{anime.originalTitle}
-						</p>
-					{/if}
-
-					<!-- 徽章 -->
-					<div class="mb-4 flex flex-wrap gap-2">
-						<span class="inline-flex items-center gap-1 rounded-lg {getTypeColor(anime.season_type)} px-3 py-1 text-xs font-bold text-white">
-							{getTypeLabel(anime.season_type)}
-						</span>
-						{#if anime.rating > 0}
-							<span class="inline-flex items-center gap-1 rounded-lg bg-yellow-500/10 border border-yellow-500/20 px-3 py-1 text-xs font-bold text-yellow-600 dark:text-yellow-400">
-								<svg class="h-3 w-3" fill="currentColor" viewBox="0 0 20 20">
-									<path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z" />
-								</svg>
-								{anime.rating.toFixed(1)}
-							</span>
-						{/if}
-						{#if anime.epStatus}
-							<span class="inline-flex items-center rounded-lg bg-blue-500/10 border border-blue-500/20 px-3 py-1 text-xs font-bold text-blue-600 dark:text-blue-400">
-								{anime.epStatus}
-							</span>
-						{/if}
-						<span class="inline-flex items-center rounded-lg {anime.source === 'bilibili' ? 'bg-pink-500/10 border-pink-500/20 text-pink-600 dark:text-pink-400' : 'bg-emerald-500/10 border-emerald-500/20 text-emerald-600 dark:text-emerald-400'} border px-3 py-1 text-xs font-bold">
-							{anime.source === 'bilibili' ? 'Bilibili' : 'TMDB'}
-						</span>
-					</div>
-
-					<!-- 简介 -->
-					{#if anime.overview}
-						<div class="mb-6">
-							<h3 class="mb-2 text-sm font-semibold text-neutral-700 dark:text-neutral-300">{i18n(I18nKey.animeSynopsis)}</h3>
-							<p class="text-sm text-neutral-600 dark:text-neutral-400 leading-relaxed max-h-40 overflow-y-auto">
-								{anime.overview}
-							</p>
-						</div>
-					{/if}
-
-					<!-- 跳转按钮 -->
-					<a
-						href={anime.link}
-						target="_blank"
-						rel="noopener noreferrer"
-						class="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-(--primary) px-6 py-3 text-sm font-semibold text-white transition-all hover:bg-(--primary)/90 hover:shadow-lg"
-					>
-						{#if anime.source === 'bilibili'}
-							<svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-								<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z" />
-								<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-							</svg>
-							{i18n(I18nKey.animeWatchNow)}
-						{:else}
-							<svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-								<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" />
-							</svg>
-							{i18n(I18nKey.animeViewTmdb)}
-						{/if}
-					</a>
-				</div>
+	<dialog use:present class="anime-detail" aria-label={anime.title}>
+		<article>
+			<form method="dialog">
+				<button type="submit" aria-label={i18n(I18nKey.animeClose)}>
+					<svg viewBox="0 0 24 24" aria-hidden="true">
+						<path d="M5 5l14 14M19 5 5 19" />
+					</svg>
+				</button>
+			</form>
+			<div class="poster" aria-hidden="true">
+				{#if anime.poster && failedPoster !== anime.poster}
+					<img src={anime.poster} alt="" referrerpolicy="no-referrer"
+						onerror={(event) => { failedPoster = event.currentTarget.getAttribute("src"); }}
+					/>
+				{:else}
+					<svg viewBox="0 0 24 24">
+						<rect x="3" y="4" width="18" height="16" rx="3" />
+						<circle cx="9" cy="10" r="1.5" />
+						<path d="m4 18 4-4 3 3 5-6 5 5" />
+					</svg>
+				{/if}
 			</div>
-		</div>
-	</div>
+			<header>
+				<p class="meta">
+					{anime.category}{#if year} · <time datetime={year}>{year}</time>{/if}
+				</p>
+				<h2>{anime.title}</h2>
+				{#if anime.originalTitle && anime.originalTitle !== anime.title}
+					<p class="original">{anime.originalTitle}</p>
+				{/if}
+				{#if anime.rating > 0 || anime.epStatus}
+					<p class="facts">
+						{#if anime.rating > 0}
+							<span>
+								<svg viewBox="0 0 24 24" aria-hidden="true">
+									<path d="m12 2 3 6.5 7 1-5 5 .95 7L12 18.2 6.05 21.5 7 14.5l-5-5 7-1Z" />
+								</svg>
+								<strong>{anime.rating.toFixed(1)}</strong> / 10
+							</span>
+						{/if}
+						{#if anime.epStatus}<span>{anime.epStatus}</span>{/if}
+					</p>
+				{/if}
+			</header>
+			<div class="copy">
+				{#if anime.overview}
+					<h3>{i18n(I18nKey.animeSynopsis)}</h3>
+					<p>{anime.overview}</p>
+				{/if}
+				{#if anime.link}
+					<a href={anime.link} target="_blank" rel="noopener noreferrer" data-no-swup>
+						{anime.source === "bilibili" ? "在 B 站观看" : i18n(I18nKey.animeViewTmdb)}
+						<svg viewBox="0 0 24 24" aria-hidden="true">
+							<path d="M6 18 18 6M7 6h11v11" />
+						</svg>
+					</a>
+				{/if}
+			</div>
+		</article>
+	</dialog>
 {/if}
 
 <style>
-	@keyframes animate-in {
-		from {
-			opacity: 0;
-			transform: translateY(10px);
-		}
-		to {
-			opacity: 1;
-			transform: translateY(0);
-		}
+	:global(html:has(dialog.anime-detail[open])),
+	:global(body:has(dialog.anime-detail[open])) { overflow: hidden; }
+
+	dialog {
+		--pad: clamp(1.25rem, 3.6vw, 2.4rem);
+		margin: auto;
+		width: min(52rem, 100% - 2rem);
+		max-width: none;
+		max-height: calc(100dvh - 2rem);
+		padding: 0;
+		color: inherit;
+		font: inherit;
+		border: 1px solid var(--edge);
+		border-radius: 1.65rem;
+		background: linear-gradient(var(--paper), var(--paper)), var(--rail);
+		box-shadow: 0 2rem 6rem #0004;
+		overflow: auto;
+		overscroll-behavior: contain;
+		scrollbar-width: thin;
 	}
-	.animate-in {
-		animation: animate-in 0.2s ease-out;
+	dialog::backdrop { background: #08080b99; backdrop-filter: blur(6px); }
+	article {
+		display: grid;
+		grid-template-columns: 36% minmax(0, 1fr);
+		grid-template-rows: auto 1fr;
+		align-items: start;
+		gap: 1.4rem var(--pad);
+		padding: var(--pad);
+		overflow-wrap: anywhere;
+	}
+	form {
+		position: sticky;
+		top: .75rem;
+		grid-area: 1 / 2 / -1;
+		justify-self: end;
+		margin: -.55rem -.55rem 0 0;
+		z-index: 1;
+	}
+	button, a {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		background: var(--rail);
+		color: inherit;
+		border: 1px solid var(--edge);
+		border-radius: 999px;
+		cursor: pointer;
+	}
+	button { width: 2.5rem; height: 2.5rem; }
+	svg {
+		width: 1.1rem;
+		fill: none;
+		stroke: currentColor;
+		stroke-width: 1.7;
+		stroke-linecap: round;
+		stroke-linejoin: round;
+	}
+	.poster {
+		grid-area: 1 / 1 / -1;
+		position: relative;
+		aspect-ratio: 2 / 3;
+		width: 100%;
+		border-radius: 1rem;
+		display: grid;
+		place-items: center;
+		overflow: hidden;
+		background: var(--edge);
+		color: var(--sub);
+	}
+	.poster img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+	.poster svg { width: 22%; stroke-width: 1; }
+	header { grid-area: 1 / 2; min-width: 0; }
+	h2, h3, p { margin: 0; }
+	.meta, .original, .facts {
+		font-size: .85rem;
+		color: var(--sub);
+		line-height: 1.55;
+		font-variant-numeric: tabular-nums;
+	}
+	.meta { padding-right: 2.5rem; min-height: 1.6rem; }
+	h2 {
+		font-size: clamp(1.65rem, 3vw, 2.25rem);
+		line-height: 1.22;
+		letter-spacing: -.025em;
+		font-weight: 700;
+		margin-top: .6rem;
+		text-wrap: balance;
+	}
+	.original { margin-top: .5rem; }
+	.facts, .facts span { display: flex; align-items: center; }
+	.facts { margin-top: 1rem; flex-wrap: wrap; gap: .5rem 1.2rem; }
+	.facts span { gap: .35rem; }
+	.facts svg { fill: currentColor; stroke: none; }
+	.facts strong { font-size: 1.15rem; }
+	.copy { grid-area: 2 / 2; border-top: 1px solid var(--edge); padding-top: 1.2rem; }
+	h3 { font-size: .85rem; font-weight: 650; }
+	.copy p { margin-top: .5rem; font-size: .95rem; line-height: 1.85; white-space: pre-line; }
+	a {
+		min-height: 2.8rem;
+		padding: .65rem 1.1rem;
+		font-size: .9rem;
+		font-weight: 600;
+		text-decoration: none;
+		gap: .55rem;
+	}
+	p + a { margin-top: 1.6rem; }
+	button:hover, a:hover { border-color: var(--sub); }
+	:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
+	@media (max-width: 42rem) {
+		dialog { width: calc(100% - 1.25rem); border-radius: 1.25rem; }
+		article { grid-template-columns: min(30%, 8rem) minmax(0, 1fr); gap: 1.2rem 1rem; }
+		.poster { grid-area: 1 / 1; border-radius: .7rem; }
+		h2 { font-size: clamp(1.2rem, 5vw, 1.6rem); }
+		.meta, .facts, .original { font-size: .8rem; }
+		.facts { gap: .3rem .65rem; margin-top: .6rem; }
+		.copy { grid-column: 1 / -1; }
+		a { width: 100%; }
 	}
 </style>

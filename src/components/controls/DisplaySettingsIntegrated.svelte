@@ -8,6 +8,7 @@ import {
 import I18nKey from "@i18n/i18nKey";
 import { i18n } from "@i18n/translation";
 import {
+	availableWallpaperModes,
 	getDefaultBannerCarouselEnabled,
 	getDefaultBannerTitleEnabled,
 	getDefaultCardBorderEnabled,
@@ -106,6 +107,7 @@ let cardFollowThemeEnabled = $state(false);
 const defaultCardFollowThemeEnabled = getDefaultCardFollowThemeEnabled();
 
 const isWallpaperSwitchable = displaySettingsConfig.wallpaperModeSwitchable;
+const hasWallpaperImages = availableWallpaperModes.includes(WALLPAPER_BANNER);
 const allowLayoutSwitch = displaySettingsConfig.layoutSwitchable;
 let effectiveDefaultLayout = $derived(
 	isMobileWidth ? mobileDefaultLayout : defaultLayout,
@@ -146,6 +148,7 @@ const isOverlayCardOpacitySwitchable =
 		? overlaySwitchableConfig
 		: (overlaySwitchableConfig.cardOpacity ?? false);
 const hasOverlaySettings =
+	hasWallpaperImages &&
 	isOverlaySettingsSwitchable &&
 	(isOverlayOpacitySwitchable ||
 		isOverlayBlurSwitchable ||
@@ -577,7 +580,7 @@ $effect(() => {
 });
 
 $effect(() => {
-	if (wallpaperMode === WALLPAPER_OVERLAY) {
+	if (wallpaperMode === WALLPAPER_OVERLAY && hasOverlaySettings) {
 		if (isOverlayOpacitySwitchable) {
 			setOverlayOpacity(overlayOpacity);
 		}
@@ -760,6 +763,7 @@ $effect(() => {
 				</button>
 			</div>
 			<div class="grid grid-cols-2 gap-2">
+				{#if hasWallpaperImages}
 				<button
 					class="btn-regular rounded-md py-2 px-3 flex items-center justify-center gap-2 active:scale-95 transition-all relative overflow-hidden"
 					class:opacity-60={wallpaperMode !== WALLPAPER_BANNER}
@@ -778,17 +782,20 @@ $effect(() => {
 					<Icon icon="material-symbols:wallpaper" class="text-[1.25rem] shrink-0"></Icon>
 					<span class="text-xs font-medium">{i18n(I18nKey.wallpaperFullscreenMode)}</span>
 				</button>
+				{/if}
 				<button
 					class="btn-regular rounded-md py-2 px-3 flex items-center justify-center gap-2 active:scale-95 transition-all relative overflow-hidden"
+					aria-pressed={wallpaperMode === WALLPAPER_OVERLAY}
 					class:opacity-60={wallpaperMode !== WALLPAPER_OVERLAY}
 					class:bg-(--btn-regular-bg-hover)={wallpaperMode === WALLPAPER_OVERLAY}
 					onclick={() => switchWallpaperMode(WALLPAPER_OVERLAY)}
 				>
 					<Icon icon="material-symbols:full-coverage-outline-rounded" class="text-[1.25rem] shrink-0"></Icon>
-					<span class="text-xs font-medium">{i18n(I18nKey.wallpaperOverlayMode)}</span>
+					<span class="text-xs font-medium">{backgroundWallpaper.overlay?.liquidChrome ? "液态金属" : i18n(I18nKey.wallpaperOverlayMode)}</span>
 				</button>
 				<button
 					class="btn-regular rounded-md py-2 px-3 flex items-center justify-center gap-2 active:scale-95 transition-all relative overflow-hidden"
+					aria-pressed={wallpaperMode === WALLPAPER_NONE}
 					class:opacity-60={wallpaperMode !== WALLPAPER_NONE}
 					class:bg-(--btn-regular-bg-hover)={wallpaperMode === WALLPAPER_NONE}
 					onclick={() => switchWallpaperMode(WALLPAPER_NONE)}

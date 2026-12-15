@@ -3,7 +3,7 @@ import type { BooknavGroup, BooknavPageConfig } from "../types/booknavConfig";
 // 书签导航页面配置
 export const booknavPageConfig: BooknavPageConfig = {
 	// 页面标题，如果留空则使用 i18n 中的翻译
-	title: "网址导航",
+	title: "导航",
 
 	// 页面描述文本，如果留空则使用 i18n 中的翻译
 	description: "搜索站点名称、域名或用途。",
@@ -27,6 +27,7 @@ export const booknavConfig: BooknavGroup[] = [
 	{
 		id: "tools",
 		name: "工具箱",
+		icon: "material-symbols:build-outline-rounded",
 		weight: 99,
 		items: [
 			{
@@ -82,6 +83,7 @@ export const booknavConfig: BooknavGroup[] = [
 	{
 		id: "assistants",
 		name: "AI 助手",
+		icon: "material-symbols:chat-bubble-outline-rounded",
 		weight: 98,
 		items: [
 			{
@@ -119,6 +121,7 @@ export const booknavConfig: BooknavGroup[] = [
 	{
 		id: "ai",
 		name: "AI 工具",
+		icon: "material-symbols:auto-awesome-outline-rounded",
 		weight: 97,
 		items: [
 			{
@@ -192,6 +195,7 @@ export const booknavConfig: BooknavGroup[] = [
 	{
 		id: "bots",
 		name: "AI BOT",
+		icon: "material-symbols:smart-toy-outline-rounded",
 		weight: 96,
 		items: [
 			{
@@ -229,6 +233,7 @@ export const booknavConfig: BooknavGroup[] = [
 	{
 		id: "frontend",
 		name: "前端组件库",
+		icon: "material-symbols:code-rounded",
 		weight: 95,
 		items: [
 			{
@@ -308,6 +313,7 @@ export const booknavConfig: BooknavGroup[] = [
 	{
 		id: "study",
 		name: "学习知识库",
+		icon: "material-symbols:school-outline-rounded",
 		weight: 94,
 		items: [
 			{
@@ -345,6 +351,7 @@ export const booknavConfig: BooknavGroup[] = [
 	{
 		id: "comics",
 		name: "动漫&漫画",
+		icon: "material-symbols:import-contacts-rounded",
 		weight: 93,
 		items: [
 			{
@@ -364,6 +371,7 @@ export const booknavConfig: BooknavGroup[] = [
 	{
 		id: "api",
 		name: "API 接口",
+		icon: "material-symbols:api-rounded",
 		weight: 92,
 		items: [
 			{

@@ -21,7 +21,8 @@ const items = encrypted ? [] : computeTocItems(headings, { maxLevel: 3 });
 const sidebarTocComponent = sidebarLayoutConfig.rightComponents?.find(
 	(c) => c.type === "sidebarToc",
 );
-const isSidebarTocEnabled = sidebarTocComponent?.enable ?? false;
+const isSidebarTocEnabled =
+	sidebarLayoutConfig.enable && !!sidebarTocComponent?.enable;
 const sidebarPosition = sidebarLayoutConfig.position;
 const hideSidebarOnPostPage =
 	sidebarLayoutConfig.hideSidebarOnPostPage === true;

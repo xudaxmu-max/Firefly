@@ -14,6 +14,7 @@
 		if (event.key === "theme" || event.key === null) syncTheme();
 	});
 
+	const brand = document.querySelector(".journal-nav .brand").textContent.trim();
 	const host = document.querySelector("main[data-date]");
 	const rail = document.querySelector(".date-window");
 	const links = Array.from(rail.querySelectorAll("a[data-date]"));
@@ -58,7 +59,7 @@
 		previous.disabled = index === 0;
 		next.disabled = index === dates.length - 1;
 		count.textContent = `${index + 1} / ${dates.length} 篇记录`;
-		document.title = `${date} 工作日志 · huazai666`;
+		document.title = `${date} 工作日志 · ${brand}`;
 		center();
 		if (push && changed) history.pushState({ date }, "", links[index].href);
 		if (changed) window.scrollTo({ top: 0, behavior: "instant" });

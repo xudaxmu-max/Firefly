@@ -3,7 +3,7 @@ title: 参考清单：原型机部件清单
 published: 2026-02-15
 updated: 2026-02-15
 description: 对PlanktoScope的BOM表做了一个整理，供后续检查使用
-author: huazai666
+author: XUDA
 image: /media/previous-blog/content/_resources/de559b88a0cb61d709b28b72129c5e0b.png
 category: BOM
 tags:

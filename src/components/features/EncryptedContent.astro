@@ -1,19 +1,29 @@
 ---
 import I18nKey from "@i18n/i18nKey";
 import { i18n } from "@i18n/translation";
-import { encryptContent } from "@utils/crypto-utils";
+import { encryptBytes } from "@utils/crypto-utils";
 import { Icon } from "astro-icon/components";
 
-interface Props {
-	password: string;
+type Props = {
 	slug: string;
 	hint?: string;
+} & (
+	| { password: string; ciphertext?: never }
+	| { ciphertext: string; password?: never }
+);
+
+const { slug, hint = "", ciphertext, password } = Astro.props;
+
+let encryptedData = ciphertext;
+if (ciphertext === undefined) {
+	const rawHtml = await Astro.slots.render("default");
+	// Defer fetching encrypted images until the reader has unlocked the text.
+	const html = rawHtml.replace(
+		/(<img\b[^>]*?\s)src="(\/protected\/[^"]+\.bin)"/g,
+		'$1data-encrypted-src="$2"',
+	);
+	encryptedData = encryptBytes(Buffer.from(html), password).toString("base64");
 }
-
-const { password, slug, hint = "" } = Astro.props;
-
-const rawHtml = await Astro.slots.render("default");
-const encryptedData = encryptContent(rawHtml, password, slug);
 
 const labels = {
 	protected: i18n(I18nKey.passwordProtected),
@@ -42,10 +52,11 @@ const labels = {
         <p class="text-xs text-black/30 dark:text-white/30 text-center m-0">{labels.hint}: {hint}</p>
       )}
 
-      <form id="password-form" class="w-full mt-2 space-y-2">
+      <form id="password-form" method="post" class="w-full mt-2 space-y-2">
         <input
           id="password-input"
-          name="password"
+          aria-label={labels.placeholder}
+          required
           type="password"
           placeholder={labels.placeholder}
           autocomplete="off"
@@ -63,7 +74,7 @@ const labels = {
         </button>
       </form>
 
-      <p id="password-error" class="text-xs text-red-500 dark:text-red-400 m-0 hidden">{labels.error}</p>
+      <p id="password-error" role="alert" class="text-xs text-red-500 dark:text-red-400 m-0 hidden">{labels.error}</p>
     </div>
   </div>
 
@@ -79,11 +90,10 @@ const labels = {
   var TAG_LEN = 16;
 
   var container = document.getElementById('encrypted-container');
-  if (!container) return;
+  if (!container || container.dataset.bound) return;
+  container.dataset.bound = "true";
 
   var encryptedData = container.getAttribute('data-encrypted');
-  var slug = container.getAttribute('data-slug');
-  var cacheKey = 'pw:' + slug;
 
   var ui = document.getElementById('password-ui');
   var form = document.getElementById('password-form');
@@ -152,8 +162,7 @@ const labels = {
     return bytes;
   }
 
-  async function decrypt(pwd) {
-    var raw = base64ToBytes(encryptedData);
+  async function decrypt(pwd, raw) {
     var salt = raw.slice(0, SALT_LEN);
     var iv = raw.slice(SALT_LEN, SALT_LEN + IV_LEN);
     var authTag = raw.slice(SALT_LEN + IV_LEN, SALT_LEN + IV_LEN + TAG_LEN);
@@ -174,32 +183,42 @@ const labels = {
       false,
       ['decrypt']
     );
-    var decrypted = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: iv }, key, combined);
-    return new TextDecoder().decode(decrypted);
+    return crypto.subtle.decrypt({ name: 'AES-GCM', iv: iv }, key, combined);
   }
 
-  // Handle form submit
-  form.addEventListener('submit', function(e) {
+  async function loadImage(image, pwd) {
+    const src = image.dataset.encryptedSrc;
+    const response = await fetch(src);
+    if (!response.ok) throw new Error('Image unavailable');
+    const bytes = await decrypt(pwd, new Uint8Array(await response.arrayBuffer()));
+    if (!image.isConnected) return;
+    const type = src.endsWith('.png.bin') ? 'image/png' : src.endsWith('.webp.bin') ? 'image/webp' : 'image/jpeg';
+    const url = URL.createObjectURL(new Blob([bytes], { type }));
+    image.src = url;
+    document.addEventListener('swup:content:replace', () => URL.revokeObjectURL(url), { once: true });
+  }
+
+  form.addEventListener('submit', async function(e) {
     e.preventDefault();
-    var pwd = input.value.trim();
-    if (!pwd) return;
+    const pwd = input.value;
+    if (!pwd || input.disabled) return;
     hideError();
-    decrypt(pwd).then(function(html) {
-      sessionStorage.setItem(cacheKey, pwd);
-      showContent(html);
-    }).catch(function() {
+    input.disabled = true;
+    let bytes;
+    try {
+      bytes = await decrypt(pwd, base64ToBytes(encryptedData));
+    } catch {
       showError();
-    });
+      input.disabled = false;
+      input.select();
+      return;
+    }
+    if (!container.isConnected) return;
+    input.value = '';
+    showContent(new TextDecoder().decode(bytes));
+    for (const image of contentEl.querySelectorAll('img[data-encrypted-src]')) {
+      loadImage(image, pwd).catch(() => { image.alt += '（图片加载失败）'; });
+    }
   });
-
-  // Try cached password
-  var cached = sessionStorage.getItem(cacheKey);
-  if (cached) {
-    decrypt(cached).then(function(html) {
-      showContent(html);
-    }).catch(function() {
-      sessionStorage.removeItem(cacheKey);
-    });
-  }
 })();
 </script>

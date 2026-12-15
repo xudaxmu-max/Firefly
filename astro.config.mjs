@@ -26,6 +26,7 @@ import remarkAdmonitionToBlockquoteCallout from "remark-admonition-to-blockquote
 import remarkDirective from "remark-directive"; /* Handle directives */
 import remarkMath from "remark-math";
 import remarkSectionize from "remark-sectionize";
+import { visitsDev } from "./server/visits-dev.mjs";
 import {
 	expressiveCodeConfig,
 	fontConfig,
@@ -66,6 +67,7 @@ const adapter = process.env.CF_WORKERS
 // https://astro.build/config
 export default defineConfig({
 	site: siteConfig.site_url,
+	...(process.env.XUDA_SEAL_POSTS === "1" && { cacheDir: "./private/.cache" }),
 
 	base: "/",
 	trailingSlash: "always",
@@ -332,7 +334,7 @@ export default defineConfig({
 		}),
 	},
 	vite: {
-		plugins: [tailwindcss()],
+		plugins: [tailwindcss(), visitsDev()],
 		server: {
 			watch: {
 				ignored: ["**/package/**", "**/Firefly-docs/**"],

@@ -1,0 +1,64 @@
+---
+import type { CollectionEntry } from "astro:content";
+import CoverImage from "@/components/common/CoverImage.astro";
+import { getApiUrlList, processCoverImageSync } from "@/utils/image-utils";
+import { getFileDirFromPath } from "@/utils/url-utils";
+
+interface Props {
+	entry: CollectionEntry<"posts">;
+	latest?: boolean;
+}
+const { entry, latest = false } = Astro.props;
+const image = processCoverImageSync(entry.data.image, entry.id);
+// 以文章标识选择固定的装饰插画，换页、筛选时保持一致。
+const artwork =
+	Array.from(entry.id).reduce((n, ch) => n + ch.charCodeAt(0), 0) % 6;
+---
+
+<div class:list={["visual", `scene-${artwork}`, { latest }]}>
+	{image && (
+		<CoverImage
+			src={image}
+			basePath={getFileDirFromPath(entry.filePath || "")}
+			alt=""
+			class="cover"
+			loading={latest ? "eager" : "lazy"}
+			apiUrls={getApiUrlList(entry.data.image, entry.id)}
+		/>
+	)}
+	<span class="fallback"></span>
+</div>
+
+<style>
+	.visual {
+		width: 100%;
+		height: 100%;
+		background: radial-gradient(ellipse 80% 115% at 47% -8%, #4b4c51, #1b1c20 80%, #131417);
+		transition: transform .65s cubic-bezier(.2,.8,.3,1);
+	}
+	.visual.latest {
+		background: var(--art-glow, none), linear-gradient(140deg, #202126d9, #14151ae8);
+		backdrop-filter: blur(18px);
+	}
+	.scene-0, .scene-3 { --scene: url("../../assets/article-art/knot.webp"); }
+	.scene-1 { --scene: url("../../assets/article-art/bloom.webp"); }
+	.scene-2 { --scene: url("../../assets/article-art/coil.webp"); }
+	.scene-4, .scene-5 { --scene: url("../../assets/article-art/ribbon.webp"); }
+	.visual :global(.cover:not([data-error])) + .fallback { display: none; }
+	.fallback {
+		display: block;
+		width: 100%;
+		height: 100%;
+		background: var(--scene) center / auto 85% no-repeat;
+		filter: drop-shadow(0 16px 15px #0007);
+	}
+	.latest .fallback {
+		background-position: var(--art-position, center 23%);
+		background-size: var(--art-size, auto 78%);
+	}
+	.visual :global(.cover) { width: 100%; height: 100%; min-height: 0; }
+	.visual :global(.cover[data-error]) { display: none; }
+	@media (prefers-reduced-motion: no-preference) {
+		:global(a:is(:hover,:focus-visible)) .visual { transform: scale(1.045); }
+	}
+</style>

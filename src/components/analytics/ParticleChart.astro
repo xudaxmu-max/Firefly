@@ -1,0 +1,109 @@
+<particle-chart role="region" aria-label="访问端分布" data-pagefind-ignore>
+	<div class="chart-head" role="group" aria-label="统计周期">
+		{["近7天", "近6周", "近6个月"].map((label, i) => (
+			<button type="button" disabled aria-pressed={i === 0}>
+				{label}
+			</button>
+		))}
+	</div>
+	<div class="plot">
+		<span class="sr-only" data-summary aria-live="polite" aria-atomic="true"></span>
+		<canvas aria-hidden="true"></canvas>
+		<ol aria-label="各访问端的访问次数" hidden>
+			{Array.from({ length: 4 }, () => (
+				<li hidden>
+					<b aria-hidden="true"></b>
+					<span aria-hidden="true"></span>
+				</li>
+			))}
+		</ol>
+		<p role="status">正在读取访问数据…</p>
+	</div>
+</particle-chart>
+
+<script>
+	import { ParticleChart } from "./ParticleChart";
+	if (!customElements.get("particle-chart")) {
+		customElements.define("particle-chart", ParticleChart);
+	}
+</script>
+
+<style>
+	particle-chart {
+		container-type: inline-size;
+		display: grid;
+		grid-template-rows: auto minmax(0, 1fr);
+		gap: clamp(.85rem, 1.6vw, 1.75rem);
+		height: clamp(17rem, 21vw, 24rem);
+		min-width: 0;
+		color: var(--ink);
+		font-variant-numeric: tabular-nums;
+	}
+	.chart-head {
+		display: flex;
+		justify-content: flex-end;
+		flex-wrap: wrap;
+	}
+	button, li, p {
+		color: var(--silver);
+		font-size: clamp(.72rem, 2.15cqi, .82rem);
+	}
+	button {
+		cursor: pointer;
+		min-height: 2rem;
+		padding: .35rem clamp(.45rem, 1.7cqi, .9rem);
+		border-radius: .7rem;
+		font-weight: 550;
+		transition: color .18s, background-color .18s;
+	}
+	button:disabled { cursor: default; }
+	button[aria-pressed="true"], button:enabled:hover {
+		color: var(--ink);
+		background: color-mix(in srgb, var(--ink) 9%, transparent);
+	}
+	.plot {
+		--axis: 1.6rem;
+		position: relative;
+		min-height: 0;
+	}
+	p {
+		position: absolute;
+		inset: 0;
+		align-content: center;
+		text-align: center;
+	}
+	canvas {
+		position: absolute;
+		width: 100%;
+		height: calc(100% - var(--axis));
+		inset: 0;
+		pointer-events: none;
+	}
+	ol:not([hidden]) {
+		display: flex;
+		position: absolute;
+		inset: 0;
+		list-style: none;
+	}
+	li:not([hidden]) {
+		position: relative;
+		display: grid;
+		align-items: end;
+		text-align: center;
+		flex: 1;
+		min-width: 0;
+		font-weight: 500;
+		white-space: nowrap;
+	}
+	b {
+		position: absolute;
+		bottom: calc(var(--axis) + .3rem);
+		width: 100%;
+		color: var(--ink);
+		font-weight: 650;
+		text-shadow: 0 1px 3px var(--page-bg);
+	}
+	@media (forced-colors: active) {
+		button[aria-pressed="true"] { outline: 2px solid Highlight; }
+	}
+</style>

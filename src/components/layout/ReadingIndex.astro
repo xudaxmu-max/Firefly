@@ -1,0 +1,328 @@
+---
+import type { CollectionEntry } from "astro:content";
+import type { MarkdownHeading } from "astro";
+import { getSortedPosts } from "@/utils/content-utils";
+import { computeTocItems } from "@/utils/toc-shared";
+import { getPostUrlBySlug } from "@/utils/url-utils";
+import WritingCover from "./WritingCover.astro";
+
+interface Props {
+	entry: CollectionEntry<"posts">;
+	headings: MarkdownHeading[];
+}
+
+const { entry, headings } = Astro.props;
+const posts = (await getSortedPosts()).sort(
+	(a, b) => b.data.published.getTime() - a.data.published.getTime(),
+);
+const sections = entry.data.password
+	? []
+	: computeTocItems(headings, { maxLevel: 3 });
+const chapters = [
+	{ href: "#post-container", text: "正文", depthLevel: 0 },
+	...sections,
+	{ href: "#post-end", text: "文末", depthLevel: 0 },
+];
+---
+
+<reading-index>
+	<nav class="reading-list" aria-label="文章目录" data-pagefind-ignore>
+		{posts.map((post) => (
+			<a href={getPostUrlBySlug(post.id)} aria-label={post.data.title} title={post.data.title} aria-current={post.id === entry.id ? "page" : undefined}>
+				<div class:list={["thumb", { protected: !!post.data.password }]} aria-hidden="true"><WritingCover entry={post} /></div>
+				<span>{post.data.title}</span>
+			</a>
+		))}
+	</nav>
+	<div class="reading-copy"><slot /></div>
+	<aside data-pagefind-ignore>
+		<nav class="chapter-list" aria-label="本篇目录">
+			{chapters.map(({ href, depthLevel, text }, index) => (
+				<a
+					data-no-swup
+					href={href}
+					title={text}
+					aria-current={index === 0 ? "location" : undefined}
+					style={{ "--depth": depthLevel }}
+				>
+					<span class="number" aria-hidden="true">{String(index + 1).padStart(2, "0")}</span>
+					<span class="label">{text}</span>
+				</a>
+			))}
+		</nav>
+	</aside>
+</reading-index>
+
+<script>
+	class ReadingIndex extends HTMLElement {
+		private frame = 0;
+		private proximityFrame = 0;
+		private pointerY?: number;
+		private nav!: HTMLElement;
+		private events?: AbortController;
+		private links: HTMLAnchorElement[] = [];
+		private sections: (HTMLElement | null)[] = [];
+		private nearby = new Set<HTMLAnchorElement>();
+		private resize = new ResizeObserver(() => this.schedule());
+
+		connectedCallback() {
+			this.nav = this.querySelector<HTMLElement>(".chapter-list")!;
+			this.links = Array.from(this.nav.querySelectorAll("a"));
+			this.sections = this.links.map((a) => document.getElementById(decodeURIComponent(a.hash.slice(1))));
+			this.events = new AbortController();
+			const { signal } = this.events;
+			this.resize.observe(this);
+			window.addEventListener("scroll", this.schedule, { passive: true, signal });
+			window.addEventListener("resize", this.schedule, { signal });
+			window.addEventListener("hashchange", this.schedule, { signal });
+			this.nav.addEventListener("pointermove", (event) => {
+				if (event.pointerType === "touch") return;
+				this.pointerY = event.clientY;
+				this.highlight();
+			}, { passive: true, signal });
+			for (const name of ["pointerleave", "pointercancel", "focusin", "focusout"]) {
+				this.nav.addEventListener(name, () => {
+					this.pointerY = undefined;
+					this.highlight();
+				}, { signal });
+			}
+			this.nav.addEventListener("scroll", this.highlight, { passive: true, signal });
+			const current = this.querySelector<HTMLElement>(".reading-list a[aria-current]");
+			if (current) current.parentElement!.scrollTop = current.offsetTop - current.parentElement!.clientHeight / 2;
+		}
+
+		disconnectedCallback() {
+			cancelAnimationFrame(this.frame);
+			cancelAnimationFrame(this.proximityFrame);
+			this.frame = this.proximityFrame = 0;
+			this.pointerY = undefined;
+			this.resize.disconnect();
+			this.events?.abort();
+			for (const link of this.nearby) link.style.removeProperty("--near");
+			this.nearby.clear();
+		}
+
+		// 只移动文字和刻度，链接的命中区域与测量位置始终固定。
+		private highlight = () => {
+			if (this.proximityFrame) return;
+			this.proximityFrame = requestAnimationFrame(() => {
+				this.proximityFrame = 0;
+				const focus = this.nav.querySelector("a:focus-visible")?.getBoundingClientRect();
+				const y = this.pointerY ?? (focus && focus.top + focus.height / 2);
+				const strengths = new Map<HTMLAnchorElement, number>();
+				if (y !== undefined && this.nav.offsetWidth) {
+					const radius = 132;
+					for (const link of this.links) {
+						const box = link.getBoundingClientRect();
+						if (box.top > y + radius) break;
+						const distance = Math.abs(y - box.top - box.height / 2);
+						if (distance < radius) {
+							strengths.set(link, (1 + Math.cos(Math.PI * distance / radius)) / 2);
+						}
+					}
+				}
+				for (const link of this.nearby) {
+					if (!strengths.has(link)) link.style.removeProperty("--near");
+				}
+				for (const [link, strength] of strengths) {
+					link.style.setProperty("--near", strength.toFixed(3));
+				}
+				this.nearby = new Set(strengths.keys());
+			});
+		};
+
+		private schedule = () => {
+			if (this.frame) return;
+			this.frame = requestAnimationFrame(() => {
+				this.frame = 0;
+				const nav = this.nav;
+				if (!nav.offsetWidth) return;
+				if (this.nearby.size) this.highlight();
+				let active = 0;
+				for (const [index, section] of this.sections.entries()) {
+					if (section && section.getBoundingClientRect().top <= 124) active = index;
+				}
+				const atBottom = scrollY + innerHeight >= document.documentElement.scrollHeight - 2;
+				if (atBottom && (scrollY > 0 || location.hash === "#post-end")) active = this.links.length - 1;
+				const link = this.links[active];
+				if (link.hasAttribute("aria-current")) return;
+				nav.querySelector("[aria-current]")?.removeAttribute("aria-current");
+				link.setAttribute("aria-current", "location");
+				if (link.offsetTop < nav.scrollTop || link.offsetTop + link.offsetHeight > nav.scrollTop + nav.clientHeight) {
+					nav.scrollTop = link.offsetTop - nav.clientHeight / 2;
+				}
+			});
+		};
+	}
+	if (!customElements.get("reading-index")) customElements.define("reading-index", ReadingIndex);
+</script>
+
+<style>
+	reading-index { display: block; }
+	.reading-copy { min-width: 0; }
+	.reading-list, aside { display: none; }
+	@media (min-width: 78rem) {
+		reading-index {
+			display: grid;
+			grid-template-columns: minmax(0, 1fr);
+			--side-space: calc((100vw - var(--reading-width)) / 2);
+			--outside: clamp(.75rem, 1vw, 1.75rem);
+			--rail-width: min(17rem, var(--side-space) - var(--outside) - 1rem);
+			--offset: min(7vw, var(--side-space) - var(--rail-width) - var(--outside));
+		}
+		.reading-copy, .reading-list, aside { grid-area: 1 / 1; }
+		.reading-list, aside {
+			position: sticky;
+			top: 7rem;
+			align-self: start;
+			display: flex;
+			flex-direction: column;
+			width: var(--rail-width);
+			max-height: calc(100dvh - 10rem);
+			margin-top: 1rem;
+			font-size: .875rem;
+			line-height: 1.55;
+			color: var(--silver);
+			text-shadow: 0 0 6px var(--page-bg), 0 1px 3px var(--page-bg);
+			backdrop-filter: blur(2px);
+		}
+		.reading-list {
+			justify-self: start;
+			translate: calc(-100% - var(--offset)) 0;
+		}
+		aside {
+			justify-self: end;
+			translate: calc(100% + var(--offset)) 0;
+			container-type: inline-size;
+		}
+		nav {
+			position: relative;
+			overflow-y: auto;
+			overscroll-behavior-y: contain;
+			scrollbar-width: thin;
+			scrollbar-color: var(--hairline) transparent;
+		}
+		.reading-list {
+			gap: .28rem;
+			padding: 4px;
+		}
+		.reading-list a {
+			display: grid;
+			grid-template-columns: clamp(2.7rem, 3.15vw, 3.7rem) minmax(0, 1fr);
+			align-items: center;
+			gap: clamp(.55rem, .7vw, .9rem);
+			padding: .45rem;
+			border-radius: 1rem;
+			color: var(--muted);
+			font-size: clamp(.82rem, .81vw, .93rem);
+			line-height: 1.48;
+			transition: background-color .22s, color .2s, box-shadow .22s;
+		}
+		.thumb {
+			width: 100%;
+			aspect-ratio: 1.12;
+			overflow: hidden;
+			border-radius: .65rem;
+			outline: 1px solid color-mix(in srgb, var(--ink) 12%, transparent);
+			outline-offset: -1px;
+			transition: transform .38s var(--spring);
+		}
+		.thumb :global(.loading-spinner) { display: none; }
+		.thumb.protected :global(.cover img) { object-fit: contain; padding: 5%; }
+		.reading-list a:is(:hover, :focus-visible, [aria-current]) {
+			color: var(--ink);
+			background: color-mix(in srgb, var(--ink) 7%, transparent);
+		}
+		.reading-list a[aria-current] {
+			box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 17%, transparent);
+		}
+		@media (prefers-reduced-motion: no-preference) {
+			.reading-list a:is(:hover, :focus-visible) .thumb { transform: scale(1.06) rotate(-3deg); }
+		}
+		.reading-list a span {
+			display: -webkit-box;
+			text-wrap: balance;
+			-webkit-box-orient: vertical;
+			-webkit-line-clamp: 2;
+			overflow: hidden;
+		}
+		.chapter-list {
+			--violet: #7032bd;
+			--tick: clamp(1rem, 10.5cqi, 2rem);
+			--shift: calc(var(--tick) * .55);
+			--gap: clamp(.3rem, 3.5cqi, .65rem);
+			overflow-x: hidden;
+			min-height: 0;
+			padding-block: .25rem;
+			font-size: clamp(.8125rem, .81vw, .9375rem);
+		}
+		:global(html.dark) .chapter-list { --violet: #c7a3ff; }
+		.chapter-list a {
+			--step: 1.55em;
+			--strength: max(var(--near, 0), var(--base, 0));
+			position: relative;
+			display: grid;
+			grid-template-columns: max-content minmax(0, 1fr);
+			gap: var(--gap);
+			line-height: var(--step);
+			padding-block: calc(var(--step) / 2);
+			padding-inline: calc(var(--tick) + var(--gap)) var(--shift);
+			color: color-mix(in srgb, var(--silver), var(--ink) calc(100% * var(--strength)));
+			transition: color .18s;
+		}
+		.chapter-list a::before, .chapter-list a::after {
+			content: "";
+			position: absolute;
+			left: 0;
+			transform-origin: left;
+			pointer-events: none;
+			transition: opacity .18s;
+		}
+		.chapter-list a::before {
+			top: calc(var(--step) - 1px);
+			height: 2px;
+			width: var(--tick);
+			background: currentColor;
+			opacity: calc(.42 + var(--strength) * .58);
+		}
+		/* 短刻度按行高重复，换行的标题也能保持相同间距。 */
+		.chapter-list a:not(:last-child)::after {
+			top: calc(2 * var(--step) - 1px);
+			bottom: -1px;
+			width: calc(var(--tick) / 2);
+			background: repeating-linear-gradient(currentColor 0 2px, transparent 2px var(--step));
+			opacity: calc(.28 + var(--strength) * .32);
+		}
+		.number {
+			font-family: ui-monospace, monospace;
+			font-size: .8em;
+			opacity: calc(.77 + var(--strength) * .23);
+		}
+		.label {
+			padding-inline-start: calc(var(--depth) * .4rem);
+			overflow-wrap: anywhere;
+		}
+		.chapter-list a[aria-current] {
+			--base: .55;
+			color: var(--violet);
+		}
+		.chapter-list a:is(:hover, :focus-visible) { --base: 1; }
+		.chapter-list a:is(:hover, :focus-visible)::before { color: var(--violet); }
+		:global(#main-grid) .chapter-list a:focus-visible {
+			outline-color: var(--violet);
+			outline-offset: -2px;
+			border-radius: .5rem;
+		}
+		@media (prefers-reduced-motion: no-preference) {
+			.chapter-list a::before, .chapter-list a::after {
+				transform: scaleX(calc(1 + var(--strength) * .55));
+				transition: transform .2s ease-out, opacity .18s;
+			}
+			.chapter-list span {
+				transform: translateX(calc(var(--strength) * var(--shift)));
+				transition: transform .2s ease-out;
+			}
+		}
+		a[aria-current] { font-weight: 650; }
+	}
+</style>

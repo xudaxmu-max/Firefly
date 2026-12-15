@@ -1,0 +1,65 @@
+<vapor-type>
+	<button type="button" disabled>
+		<span lang="en">Imagine</span>
+		<span lang="en" hidden>Create</span>
+		<span lang="en" hidden>Inspire</span>
+	</button>
+	<canvas aria-hidden="true"></canvas>
+</vapor-type>
+
+<script>
+	import { mountVaporType } from "./VaporType";
+
+	class VaporType extends HTMLElement {
+		private stop?: () => void;
+
+		connectedCallback() {
+			this.stop = mountVaporType(this);
+		}
+
+		disconnectedCallback() {
+			this.stop?.();
+		}
+	}
+	if (!customElements.get("vapor-type")) customElements.define("vapor-type", VaporType);
+</script>
+
+<style>
+	vapor-type {
+		--vapor-height: clamp(10rem, 14vw, 16rem);
+		position: relative;
+		display: grid;
+		grid-column: 1 / -1;
+		place-items: center;
+		width: 100%;
+		height: var(--vapor-height);
+		font: 700 min(22vw, var(--vapor-height) * .53) / 1.2 Inter, "Helvetica Neue", Helvetica, Arial, sans-serif;
+		color: var(--ink);
+	}
+	button {
+		display: grid;
+		place-items: center;
+		width: min(100%, 4em);
+		height: 1.2em;
+		padding: 0;
+		border: 0;
+		border-radius: .2em;
+		background: none;
+		color: inherit;
+		font: inherit;
+		letter-spacing: -.067em;
+		text-shadow: 0 .02em .24em color-mix(in srgb, var(--page-bg) 72%, transparent);
+		touch-action: manipulation;
+	}
+	button:enabled { cursor: pointer; }
+	span { grid-area: 1 / 1; }
+	canvas {
+		position: absolute;
+		top: 50%;
+		left: 50%;
+		transform: translate(-50%, -50%);
+		width: min(100%, 7em);
+		height: 3em;
+		pointer-events: none;
+	}
+</style>

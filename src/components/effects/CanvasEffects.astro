@@ -6,7 +6,6 @@
 >
 
 <script>
-	import { isHomePage } from "@/utils/layout-utils";
 	class CanvasEffect extends HTMLElement {
 		private stop?: () => void;
 		private observer?: IntersectionObserver;
@@ -33,7 +32,6 @@
 			this.observer.observe(this);
 			this.media.addEventListener("change", this.restart);
 			if (this.dataset.effect === "splash") {
-				document.addEventListener("swup:page:view", this.restart);
 				let dark = document.documentElement.classList.contains("dark");
 				this.themeObserver = new MutationObserver(() => {
 					const next = document.documentElement.classList.contains("dark");
@@ -49,20 +47,15 @@
 			}
 		}
 
-		private allowSplash() {
-			return isHomePage(location.pathname) && !this.media.matches;
-		}
-
 		private async start() {
 			if (this.stop || this.dataset.loading === "true") return;
 			const canvas = this.querySelector("canvas");
-			if (!canvas || (this.dataset.effect === "splash" && !this.allowSplash()))
+			if (!canvas || (this.dataset.effect === "splash" && this.media.matches))
 				return;
 			const version = ++this.version;
 			this.dataset.loading = "true";
 			const current = () =>
-				this.isConnected && this.visible && version === this.version &&
-				(this.dataset.effect !== "splash" || this.allowSplash());
+				this.isConnected && this.visible && version === this.version;
 			try {
 				if (this.dataset.effect === "waves") {
 					const { mountWaves } = await import("./Waves.js");
@@ -189,7 +182,6 @@
 			this.observer?.disconnect();
 			this.themeObserver?.disconnect();
 			this.media.removeEventListener("change", this.restart);
-			document.removeEventListener("swup:page:view", this.restart);
 			this.release();
 		}
 	}
@@ -218,47 +210,47 @@
 	.dark canvas-effect.reading-grid canvas {
 		opacity: 1;
 	}
-	body:has(#post-container) canvas-effect.reading-grid {
+	body:has(canvas-effect.reading-grid):has(#post-container) canvas-effect.reading-grid {
 		display: block;
 	}
 	@layer components {
-		body:has(#post-container) #wallpaper-wrapper {
+		body:has(canvas-effect.reading-grid):has(#post-container) #wallpaper-wrapper {
 			display: none !important;
 			visibility: hidden !important;
 			opacity: 0 !important;
 		}
-		body:has(#post-container) .main-layout-container {
+		body:has(canvas-effect.reading-grid):has(#post-container) .main-layout-container {
 			top: 0 !important;
 			margin-top: 0 !important;
 			padding-top: 0 !important;
 			position: absolute !important;
 		}
-		body:has(#post-container) #main-grid {
+		body:has(canvas-effect.reading-grid):has(#post-container) #main-grid {
 			transform: none !important;
 		}
-		body:has(#post-container) #post-container {
+		body:has(canvas-effect.reading-grid):has(#post-container) #post-container {
 			background: #f8fafb !important;
 			backdrop-filter: none;
 		}
-		.dark body:has(#post-container) #post-container {
+		.dark body:has(canvas-effect.reading-grid):has(#post-container) #post-container {
 			background: #141b20 !important;
 		}
 	}
+	:global(body:has(glyph-stream)) canvas-effect.splash-cursor { display: none; }
 	canvas-effect.splash-cursor {
-		display: none;
+		display: block;
 		position: fixed;
 		inset: 0;
 		z-index: 45;
 		pointer-events: none;
 	}
-	body.is-home canvas-effect.splash-cursor { display: block; }
 	canvas-effect.splash-cursor canvas {
 		display: block;
 		width: 100%;
 		height: 100%;
 	}
 	@media (prefers-reduced-motion: reduce) {
-		body.is-home canvas-effect.splash-cursor {
+		canvas-effect.splash-cursor {
 			display: none;
 		}
 	}

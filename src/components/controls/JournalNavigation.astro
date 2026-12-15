@@ -1,0 +1,97 @@
+---
+import type { CollectionEntry } from "astro:content";
+import { Icon } from "astro-icon/components";
+import WritingCard from "@/components/layout/WritingCard.astro";
+import JournalShelf from "./JournalShelf.astro";
+
+type Days = Map<string, CollectionEntry<"posts">[]>;
+interface Props {
+	year: string;
+	months: Map<string, Days>;
+	collapsed: boolean;
+}
+
+const { year, months, collapsed } = Astro.props;
+const dates = Array.from(months).reverse();
+const options = dates.map(([date]) => ({
+	label: `${Number(date.slice(-2))}月`,
+	controls: `period-${date}`,
+}));
+---
+
+<journal-navigation role="region" aria-label={`${year}年的文章`} data-year={year} data-collapsed={collapsed ? "" : undefined}>
+	<JournalShelf heading={`${year}年`} headingTag="h2" showCount={false} railLabel="按月份切换" entriesId={`entries-${year}`} {options}>
+		<Fragment slot="controls">
+			<select aria-label="筛选发布日期"></select>
+			<button type="button" class="previous" aria-label="上个发文月">
+				<Icon name="material-symbols:chevron-left-rounded" is:inline />
+			</button>
+			<button type="button" class="next" aria-label="下个发文月">
+				<Icon name="material-symbols:chevron-right-rounded" is:inline />
+			</button>
+			<button type="button" class="fold" aria-controls={`entries-${year}`} aria-label={`展开或收起${year}年的文章`} />
+		</Fragment>
+		{dates.map(([, days], i) => (
+			<section class="month shelf-grid" id={options[i].controls} aria-label={`${options[i].label}的文章`}>
+				{Array.from(days, ([day, posts]) => (
+					<div class="day" data-day={day}>
+						{posts.map((entry) => <WritingCard {entry} />)}
+					</div>
+				))}
+			</section>
+		))}
+	</JournalShelf>
+</journal-navigation>
+
+<script>
+	import { JournalNavigation } from "./JournalNavigation";
+	if (!customElements.get("journal-navigation")) customElements.define("journal-navigation", JournalNavigation);
+</script>
+
+<style>
+	journal-navigation { min-width: 0; }
+	button, select {
+		height: 2.45rem;
+		background: var(--rail);
+		color: var(--sub);
+		cursor: pointer;
+	}
+	select {
+		border: 1px solid var(--edge);
+		border-radius: 2rem;
+		padding-inline: .8rem;
+		font: inherit;
+		font-size: .875rem;
+	}
+	button {
+		display: grid;
+		place-items: center;
+		border-radius: 50%;
+		aspect-ratio: 1;
+		font-size: 1.5rem;
+		transition: color .22s, transform .28s var(--spring);
+	}
+	button:disabled { opacity: .4; cursor: default; }
+	button:enabled:hover { color: inherit; transform: scale(1.08); }
+	button:enabled:active { transform: scale(.93); }
+	.fold::before { content: "−"; line-height: 1; }
+	[data-collapsed] .fold::before { content: "+"; }
+	[data-collapsed] select, [data-collapsed] button:not(.fold) { display: none; }
+	.day:not([hidden]) { display: contents; }
+	.month :global(.archive-post) { max-width: 22rem; width: 100%; }
+	.month :global(.archive-post a) { gap: .4rem; }
+	.month :global(.frame) { border-radius: 1.1rem; aspect-ratio: 16 / 10; }
+	.month :global(.title) { font-size: clamp(.98rem, 1.15vw, 1.18rem); line-height: 1.45; margin: .4rem 0 0; }
+	.month :global(time) { font-size: .825rem; margin: 0; color: var(--sub); }
+	@media (max-width: 48rem) {
+		button, select { height: 2rem; font-size: 1.3rem; }
+		select { font-size: .8rem; padding-inline: .55rem; }
+		.month :global(.frame) { border-radius: .7rem; }
+		.month :global(.title) { font-size: .88rem; margin-top: .16rem; }
+		.month :global(time) { font-size: .74rem; }
+	}
+	@media (max-width: 26rem) {
+		.previous, .next { display: none; }
+		select { max-width: 5.6rem; }
+	}
+</style>

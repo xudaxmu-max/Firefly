@@ -1,0 +1,110 @@
+---
+import GalleryImage from "@/components/pages/gallery/GalleryImage.astro";
+import { galleryConfig, siteConfig } from "@/config";
+import { getGalleryPhotos, getPublicAlbums } from "@/utils/gallery-utils";
+
+const photos = getGalleryPhotos(getPublicAlbums());
+const host = siteConfig.pages.gallery ? galleryConfig.host : undefined;
+---
+
+{(photos.length > 0 || host) && (
+	<flex-carousel role="region" aria-label="相册" aria-roledescription="轮播" data-pagefind-ignore>
+		{host && <template data-gallery-host={JSON.stringify(host)} data-zone={siteConfig.timezone}>
+			<a data-fancybox="home-gallery" data-type="image" data-no-swup draggable="false">
+				<GalleryImage src="" />
+			</a>
+		</template>}
+		{!photos.length && <p data-gallery-status role="status">正在加载照片…</p>}
+		<svg width="0" height="0" aria-hidden="true">
+			<filter id="gallery-lens" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
+				<feImage width="100%" height="100%" preserveAspectRatio="none" result="lens" />
+				<feDisplacementMap in="SourceGraphic" in2="lens" xChannelSelector="R" yChannelSelector="G" />
+			</filter>
+		</svg>
+		<div class="strip">
+			{photos.map(({ src, alt, time }, index) => (
+				<a href={src} data-time={time} data-fancybox="home-gallery" data-type="image" data-no-swup
+					draggable="false">
+					<GalleryImage {src} alt={`${alt} · ${index + 1} / ${photos.length}`} />
+				</a>
+			))}
+		</div>
+	</flex-carousel>
+)}
+
+<script>
+	import { FlexCarousel } from "./FlexCarousel";
+	if (!customElements.get("flex-carousel")) customElements.define("flex-carousel", FlexCarousel);
+</script>
+
+<style>
+	flex-carousel {
+		--slide-width: 31cqi;
+		--gap: 1.25cqi;
+		container-type: inline-size;
+		display: block;
+		position: relative;
+		margin-top: clamp(1.75rem, 3vw, 3.75rem);
+	}
+	[data-gallery-status] {
+		padding-block: 3rem;
+		text-align: center;
+		color: var(--ink);
+	}
+	.strip {
+		display: flex;
+		overflow-x: auto;
+		gap: var(--gap);
+		scroll-snap-type: x mandatory;
+		scrollbar-width: thin;
+	}
+	.strip a {
+		flex: none;
+		width: var(--slide-width);
+		height: 21cqi;
+		scroll-snap-align: center;
+		overflow: hidden;
+	}
+	.strip :global(.gallery-image), .strip :global(.gallery-image img) {
+		height: 100%;
+		border-radius: inherit;
+		pointer-events: none;
+	}
+	[data-ready] .strip {
+		position: relative;
+		height: 36cqi;
+		overflow: clip;
+		filter: url("#gallery-lens");
+		mask-image: linear-gradient(to right, transparent, #000 7%, #000 93%, transparent);
+		user-select: none;
+		-webkit-user-select: none;
+		touch-action: pan-y pinch-zoom;
+		cursor: grab;
+	}
+	[data-ready] .strip a {
+		position: absolute;
+		left: calc((100% - var(--slide-width)) / 2);
+		top: 7.5cqi;
+		transform: translateX(calc(var(--offset) * (var(--slide-width) + var(--gap))));
+		border-radius: .8cqi;
+		cursor: pointer;
+	}
+	.strip a[aria-current] { cursor: zoom-in; }
+	[data-dragging] .strip, [data-dragging] .strip a { cursor: grabbing; }
+	@media (min-width: 64rem) and (prefers-reduced-motion: no-preference) {
+		@supports (animation-timeline: view()) {
+			[data-ready] .strip a {
+				animation: rise linear both;
+				animation-timeline: view();
+				animation-range: entry 0% entry 80%;
+			}
+		}
+	}
+	@keyframes rise {
+		from { opacity: .2; translate: 0 20%; }
+		to { opacity: 1; translate: none; }
+	}
+	@media (max-width: 63.999rem) {
+		.strip a { width: 55cqi; height: 40cqi; }
+	}
+</style>

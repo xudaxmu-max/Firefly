@@ -1,4 +1,5 @@
 import { copyFile, readdir, writeFile } from "node:fs/promises";
+import brand from "../src/config/brand.json" with { type: "json" };
 
 const root = new URL("../public/work-log/", import.meta.url);
 const dates = (await readdir(root, { withFileTypes: true }))
@@ -10,7 +11,7 @@ const mainLinks = [
 	["网址导航", "/booknav/"], ["相册", "/gallery/"],
 ];
 const extra = [
-	["分类", "/categories/"], ["时间线", "/timeline/"], ["项目", "/projects/"],
+	["分类", "/categories/"], ["时间线", "/timeline/"], ["实验室", "/projects/"], ["我的设备", "/devices/"],
 	["技能", "/skills/"], ["关于我", "/about/"], ["RSS 订阅", "/rss/"],
 ];
 const link = ([label, href], className = "") =>
@@ -24,11 +25,11 @@ const html = (date) => `<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow, noarchive"><meta name="referrer" content="no-referrer">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
-<title>${date} 工作日志 · huazai666</title><link rel="icon" href="/favicon/huazai666.png">
-<script src="/work-log/journal.js?v=reader2" defer></script><script src="/work-log/unlock.js?v=reader2" defer></script>
-<link rel="stylesheet" href="/work-log/article-reading.css?v=reader2"><link rel="stylesheet" href="/work-log/work-log.css?v=reader2"></head>
+<title>${date} 工作日志 · ${brand.name}</title><link rel="icon" href="${brand.avatar}">
+<script src="/work-log/journal.js?v=reader3" defer></script><script src="/work-log/unlock.js?v=reader3" defer></script>
+<link rel="stylesheet" href="/work-log/article-reading.css?v=reader3"><link rel="stylesheet" href="/work-log/work-log.css?v=reader3"></head>
 <body><header class="journal-nav">
-<a class="brand" href="/" aria-label="huazai666 首页"><img src="/favicon/huazai666.png" width="25" height="25" alt="">huazai666</a>
+<a class="brand" href="/" aria-label="${brand.name} 首页"><img src="${brand.avatar}" width="25" height="25" alt="">${brand.name}</a>
 <nav aria-label="主导航">${mainLinks.map((item) => link(item, "direct")).join("")}
 <a class="direct current" href="/work-log/" aria-current="page">工作日志</a>
 <details id="journal-menu"><summary>更多 <span aria-hidden="true">⌄</span></summary>

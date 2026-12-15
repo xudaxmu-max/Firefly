@@ -1,23 +1,23 @@
 ---
-import { url } from "@/utils/url-utils";
 import { Icon } from "astro-icon/components";
-import FloatingNav from "./FloatingNav.astro";
 import DisplaySettings from "@/components/controls/DisplaySettingsIntegrated.svelte";
-import LightDarkSwitch from "@/components/controls/LightDarkSwitch.svelte";
 import MusicPlayer from "@/components/features/MusicPlayer.astro";
-import { backgroundWallpaper, displaySettingsConfig, musicPlayerConfig } from "@/config";
+import {
+	backgroundWallpaper,
+	displaySettingsConfig,
+	musicPlayerConfig,
+} from "@/config";
 import I18nKey from "@/i18n/i18nKey";
 import { i18n } from "@/i18n/translation";
-const hasDisplaySettings = displaySettingsConfig.themeColorSwitchable ||
-	displaySettingsConfig.wallpaperModeSwitchable || displaySettingsConfig.layoutSwitchable;
+import FloatingNav from "./FloatingNav.astro";
+
+const hasDisplaySettings =
+	displaySettingsConfig.themeColorSwitchable ||
+	displaySettingsConfig.wallpaperModeSwitchable ||
+	displaySettingsConfig.layoutSwitchable;
 ---
 <FloatingNav>
 	<div class="nav-tools" aria-label="站点工具">
-                {musicPlayerConfig.showInNavbar && (
-                    <button aria-label={i18n(I18nKey.music)} aria-controls="music-nav-panel" aria-expanded="false" class="btn-plain scale-animation rounded-lg h-9 w-9 md:h-11 md:w-11 active:scale-90" id="music-player-switch">
-                        <Icon is:inline name="material-symbols:music-note-rounded" class="text-[1.25rem]"></Icon>
-                    </button>
-                )}
                 {backgroundWallpaper.playerEnable && backgroundWallpaper.mode !== "none" && (
                     <button
                         aria-label={i18n(I18nKey.videoPlay)}
@@ -30,14 +30,7 @@ const hasDisplaySettings = displaySettingsConfig.themeColorSwitchable ||
                         <span class="bg-player-icon-pause hidden"><Icon is:inline name="material-symbols:pause-rounded" class="text-[1.5rem]" /></span>
                     </button>
                 )}
-                {hasDisplaySettings && (
-                        <button aria-label="Display Settings" aria-controls="display-setting" aria-expanded="false" class="btn-plain scale-animation rounded-lg h-9 w-9 md:h-11 md:w-11 active:scale-90" id="display-settings-switch">
-                            <Icon is:inline name="material-symbols:palette-outline" class="text-[1.25rem]"></Icon>
-                        </button>
-                )}
-                <LightDarkSwitch client:load systemOnly />
 	</div>
-    <div class="quick-theme" slot="quick-action"><LightDarkSwitch client:load /></div>
 </FloatingNav>
 <div class="nav-panels">
         {musicPlayerConfig.showInNavbar && (
@@ -46,35 +39,32 @@ const hasDisplaySettings = displaySettingsConfig.themeColorSwitchable ||
             </div>
         )}
 
-        <DisplaySettings client:load></DisplaySettings>
+        {hasDisplaySettings && <DisplaySettings client:load />}
 </div>
 <style>
-	.nav-tools { display:flex; flex-wrap:wrap; justify-content:center; gap:.2rem; border-top:1px solid #444; margin-top:.4rem; padding-top:.35rem; }
-	.quick-theme { pointer-events:auto; }
+	.nav-tools { display:flex; justify-content:space-evenly; border-top:1px solid #444; margin-top:.4rem; padding-top:.35rem; }
 	.nav-tools :global(button.btn-plain) { color:#f6f4ef; }
 	.nav-panels { position:fixed; z-index:10; inset:4rem clamp(12px,4vw,80px) auto auto; }
-	.nav-panels :global(.float-panel) { right:0; max-width:calc(100vw - 24px); }
+	.nav-panels :global(.float-panel) { top:.75rem; right:0; max-width:calc(100vw - 24px); }
 </style>
 <script>
 function loadButtonScript() {
-    let settingBtn = document.getElementById("display-settings-switch");
-    if (settingBtn) {
-        settingBtn.onclick = function () {
-            let settingPanel = document.getElementById("display-setting");
-            if (settingPanel) {
-                settingPanel.classList.toggle("float-panel-closed");
+    const panels = ["display-setting", "music-nav-panel", "theme-mode-panel"];
+    for (const id of panels) {
+        const panel = document.getElementById(id);
+        const button = document.getElementById(panel?.dataset.floatingPanelTrigger ?? "");
+        if (!panel || !button) continue;
+        button.addEventListener("click", () => {
+            const closed = panel.classList.toggle("float-panel-closed");
+            if (!closed) requestAnimationFrame(() => {
+                panel.querySelector<HTMLElement>("button:not(:disabled), input, a")?.focus({ preventScroll: true });
+            });
+        });
+        document.addEventListener("click", (event) => {
+            if (event.target instanceof Node && !panel.contains(event.target) && !button.contains(event.target)) {
+                panel.classList.add("float-panel-closed");
             }
-        };
-    }
-
-    let musicBtn = document.getElementById("music-player-switch");
-    if (musicBtn) {
-        musicBtn.onclick = function () {
-            let musicPanel = document.getElementById("music-nav-panel");
-            if (musicPanel) {
-                musicPanel.classList.toggle("float-panel-closed");
-            }
-        };
+        });
     }
 
     // 背景视频播放器控制按钮
@@ -120,70 +110,7 @@ function loadButtonScript() {
             });
         }
     }
-
-    document.addEventListener("click", function(event) {
-        const panels = ["display-setting", "music-nav-panel"];
-        const buttons = ["display-settings-switch", "music-player-switch"];
-
-        panels.forEach((id, index) => {
-            const panel = document.getElementById(id);
-            const button = document.getElementById(buttons[index]);
-            if (panel && button && !panel.classList.contains("float-panel-closed")) {
-                if (event.target instanceof Node && !panel.contains(event.target) && !button.contains(event.target)) {
-                    panel.classList.add("float-panel-closed");
-                }
-            }
-        });
-    });
 }
 
 loadButtonScript();
-
 </script>
-
-{
-    import.meta.env.PROD && (
-        <script is:inline data-swup-ignore-script define:vars={{ scriptUrl: url('/pagefind/pagefind.js') }}>
-            {/* 你的 loadPagefind 函数的完整内容放在这里 */}
-            async function loadPagefind() {
-                try {
-                    const response = await fetch(scriptUrl, { method: 'HEAD' });
-                    if (!response.ok) {
-                        throw new Error(`Pagefind script not found: ${response.status}`);
-                    }
-                    const pagefind = await import(scriptUrl);
-                    await pagefind.options({
-                        excerptLength: 20
-                    });
-                    window.pagefind = pagefind;
-                    document.dispatchEvent(new CustomEvent('pagefindready'));
-                    console.log('Pagefind loaded and initialized successfully, event dispatched.');
-                } catch (error) {
-                    console.error('Failed to load Pagefind:', error);
-                    window.pagefind = {
-                        search: () => Promise.resolve({ results: [] }),
-                        options: () => Promise.resolve(),
-                    };
-                    document.dispatchEvent(new CustomEvent('pagefindloaderror'));
-                    console.log('Pagefind load error, event dispatched.');
-                }
-            }
-
-            if (document.readyState === 'loading') {
-                document.addEventListener('DOMContentLoaded', loadPagefind);
-            } else {
-                loadPagefind();
-            }
-        </script>
-    )
-}
-
-<style>
-  @media (min-width: 80rem) and (max-width: 97.49rem) {
-    .navbar-desktop-links :global(.navbar-icon) { display: none; }
-    .navbar-desktop-links :global(.dropdown-container > a),
-    .navbar-desktop-links :global(.dropdown-trigger) { padding-inline: .55rem; white-space: nowrap; }
-    .navbar-desktop-links :global(.dropdown-trigger) { padding-inline-end: 1.5rem; }
-    .navbar-desktop-links :global(.dropdown-arrow) { right: .25rem; }
-  }
-</style>

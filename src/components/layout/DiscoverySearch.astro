@@ -1,28 +1,20 @@
 ---
-import { siteConfig } from "@/config/siteConfig";
-import { getEnabledBooknavGroups } from "@/utils/booknav-utils";
-import { getSortedPostsList } from "@/utils/content-utils";
-import { getPostUrlBySlug, getTagUrl } from "@/utils/url-utils";
+import { url } from "@/utils/url-utils";
 
-const posts = (await getSortedPostsList()).filter(({ data }) => !data.draft && !data.password);
-const quickLinks = [
-	...posts.map(({ id, data }) => ({ kind: "文章", title: data.title, href: getPostUrlBySlug(id), detail: data.category || "" })),
-	...(siteConfig.pages.booknav ? getEnabledBooknavGroups().flatMap((group) => group.items
-		.filter((item) => /^https?:\/\//i.test(item.url))
-		.map((item) => ({ kind: "书签", title: item.title, href: item.url, detail: [group.name, item.desc].filter(Boolean).join(" ") }))) : []),
-	...Array.from(new Set(posts.flatMap(({ data }) => data.tags)), (title) =>
-		({ kind: "标签", title, href: getTagUrl(title), detail: "" })),
-];
+const searchUrl = url("/search/");
 ---
+
 <discovery-search>
-	<form action="/search/" method="get" role="search" aria-label="站内搜索">
+	<form action={searchUrl} method="get" role="search" aria-label="站内搜索">
 		<div class="field">
 			<a
 				class="trigger"
-				href="/search/"
+				href={searchUrl}
 				data-no-swup
+				aria-controls="discovery-query"
 				aria-label="展开搜索"
-				title="站内速查（⌘K / Ctrl K）"
+				aria-keyshortcuts="Control+K Meta+K"
+				title="搜索文章（⌘K / Ctrl K）"
 			>
 				<svg aria-hidden="true" viewBox="0 0 24 24">
 					<circle cx="10.5" cy="10.5" r="6.75"></circle><path
@@ -32,82 +24,83 @@ const quickLinks = [
 				</svg>
 			</a>
 			<input
+				id="discovery-query"
 				name="q"
 				type="search"
-				placeholder="文章、书签、标签"
-				aria-label="搜索文章、书签、标签"
+				placeholder="搜索文章"
+				aria-label="搜索文章"
+				aria-controls="discovery-results"
 				enterkeyhint="search"
 				autocomplete="off"
-				required
 				disabled
 			/>
 		</div>
-
-		<div class="quick-results" hidden>
-			<p class="quick-hint" aria-live="polite">输入关键词查文章标题、书签和标签。</p>
-			<ul>
-				{quickLinks.map(({ kind, title, href, detail }) => (
-					<li hidden data-quick-key={`${title} ${detail}`}>
-						<a href={href} data-no-swup><span>{title}</span><small>{kind}</small></a>
-					</li>
-				))}
-			</ul>
-			<button type="submit" class="full-search" disabled>搜索文章全文 ↗</button>
-		</div>
+		<p class="sr-only" role="status"></p>
+		<div id="discovery-results" hidden></div>
 	</form>
 </discovery-search>
 <script>
+	import { createPostSearch } from "@/utils/post-search";
+
 	class DiscoverySearch extends HTMLElement {
 		connectedCallback() {
 			const form = this.querySelector("form")!;
 			const trigger = this.querySelector("a")!;
 			const input = this.querySelector("input")!;
-			const results = form.querySelector<HTMLElement>(".quick-results")!;
-			const hint = results.querySelector<HTMLElement>(".quick-hint")!;
-			const fullSearch = results.querySelector<HTMLButtonElement>("button")!;
-			const rows = [...results.querySelectorAll<HTMLLIElement>("[data-quick-key]")];
-			const normalize = (value: string) => value.normalize("NFKC").toLocaleLowerCase();
-			const updateMatches = () => {
-				const query = normalize(input.value.trim());
-				const terms = query.split(/\s+/);
-				let count = 0;
-				for (const row of rows) {
-					const match = query && terms.every((term) => normalize(row.dataset.quickKey ?? "").includes(term));
-					row.hidden = !match || count >= 8;
-					if (match) count++;
-				}
-				fullSearch.disabled = !query;
-				hint.textContent = query
-					? count ? `找到 ${count} 个快捷结果${count > 8 ? "，仅显示前 8 个" : ""}。` : "没有快捷结果，仍可搜索文章全文。"
-					: "输入关键词查文章标题、书签和标签。";
-			};
+			const panel = this.querySelector<HTMLElement>("#discovery-results")!;
+			const status = this.querySelector("p")!;
 			const controller = new AbortController();
-			this.cleanup = () => controller.abort();
+			const search = createPostSearch((results) => {
+				if (results?.length) {
+					status.textContent = `找到 ${results.length} 条匹配结果`;
+					for (const result of results) {
+						const link = document.createElement("a");
+						link.href = result.url;
+						link.textContent = result.meta.title;
+						if (result.excerpt) {
+							const excerpt = document.createElement("span");
+							excerpt.textContent = result.excerpt;
+							link.append(excerpt);
+						}
+						panel.append(link);
+					}
+				} else {
+					const message = results ? "暂无匹配文章" : "搜索暂时不可用";
+					panel.textContent = message;
+					status.textContent = message;
+				}
+				panel.hidden = false;
+			}, 5);
+			const update = (event?: Event) => {
+				panel.hidden = true;
+				panel.replaceChildren();
+				status.textContent = "";
+				const composing = event instanceof InputEvent && event.isComposing;
+				search(composing ? "" : input.value);
+			};
+			this.cleanup = () => {
+				search("");
+				controller.abort();
+			};
 			const options = { signal: controller.signal };
 			const setExpanded = (expanded: boolean, restoreFocus = false) => {
 				this.toggleAttribute("expanded", expanded);
 				trigger.setAttribute("aria-expanded", String(expanded));
 				trigger.setAttribute("aria-label", expanded ? "提交搜索" : "展开搜索");
 				input.disabled = !expanded;
-				results.hidden = !expanded;
 				if (expanded) {
 					const menu = this.closest("header")?.querySelector("details");
 					if (menu) menu.open = false;
 					input.focus({ preventScroll: true });
 				} else {
 					input.value = "";
+					update();
 					if (restoreFocus) trigger.focus({ preventScroll: true });
 				}
-				updateMatches();
 			};
 			setExpanded(false);
-			input.addEventListener("input", updateMatches, options);
-			input.addEventListener("keydown", (event) => {
-				if (event.key === "ArrowDown") {
-					const first = results.querySelector<HTMLAnchorElement>("li:not([hidden]) a");
-					if (first) { event.preventDefault(); first.focus(); }
-				}
-			}, options);
+			input.addEventListener("input", update, options);
+			input.addEventListener("compositionend", update, options);
 			trigger.addEventListener(
 				"click",
 				(event) => {
@@ -127,6 +120,38 @@ const quickLinks = [
 						event.preventDefault();
 						input.focus();
 					}
+				},
+				options,
+			);
+			form.addEventListener(
+				"keydown",
+				(event) => {
+					if (
+						event.isComposing ||
+						event.altKey ||
+						event.ctrlKey ||
+						event.metaKey
+					)
+						return;
+					if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+					const links = Array.from(panel.querySelectorAll("a"));
+					if (!links.length || event.target === trigger) return;
+					event.preventDefault();
+					const targets: HTMLElement[] = [input, ...links];
+					const index = targets.findIndex((item) => item === event.target);
+					const next = index + (event.key === "ArrowDown" ? 1 : -1);
+					targets[(next + targets.length) % targets.length].focus();
+				},
+				options,
+			);
+			form.addEventListener(
+				"focusout",
+				(event) => {
+					if (
+						event.relatedTarget instanceof Node &&
+						!this.contains(event.relatedTarget)
+					)
+						setExpanded(false);
 				},
 				options,
 			);
@@ -189,6 +214,44 @@ const quickLinks = [
 		top: 0;
 		margin: 0;
 	}
+	#discovery-results {
+		position: absolute;
+		top: calc(100% + 10px);
+		right: 0;
+		width: min(340px, calc(100vw - 36px));
+		max-height: min(65dvh, 28rem);
+		overflow-y: auto;
+		overscroll-behavior: contain;
+		border-radius: 20px;
+		background: var(--nav-surface);
+		box-shadow: var(--nav-shadow);
+		padding: 12px;
+		font-size: 0.94rem;
+		line-height: 1.5;
+		overflow-wrap: anywhere;
+	}
+	#discovery-results :global(a) {
+		display: block;
+		padding: 0.7rem;
+		border-radius: 12px;
+		font-weight: 600;
+		text-decoration: none;
+		color: inherit;
+	}
+	#discovery-results :global(a:hover),
+	#discovery-results :global(a:focus-visible) {
+		background: #ffffff20;
+	}
+	#discovery-results :global(span) {
+		display: -webkit-box;
+		-webkit-box-orient: vertical;
+		-webkit-line-clamp: 2;
+		overflow: hidden;
+		margin-top: 0.25rem;
+		font-size: 0.84rem;
+		color: #c7c6c4;
+		font-weight: 400;
+	}
 	.field {
 		display: flex;
 		align-items: center;
@@ -249,47 +312,14 @@ const quickLinks = [
 	input::placeholder {
 		color: #c7c6c4;
 	}
-	input::-webkit-search-cancel-button {
-		display: none;
-	}
 	discovery-search[expanded] input {
 		opacity: 1;
 		transform: none;
 		filter: none;
 	}
-	.field:has(.trigger:focus-visible) {
-		outline: 2px solid #d9b878;
+	.field:has(:focus-visible) {
+		outline: 2px solid #cedeff;
 		outline-offset: 2px;
-	}
-	.quick-results {
-		position: absolute;
-		top: calc(100% + 8px);
-		right: 0;
-		width: min(300px, calc(100vw - 36px));
-		max-height: min(60svh, 420px);
-		overflow: auto;
-		padding: 8px;
-		border-radius: 14px;
-		background: #111112;
-		box-shadow: var(--nav-shadow);
-	}
-	.quick-hint { padding: .35rem .55rem; font-size: .75rem; color: #c7c6c4; }
-	.quick-results a, .full-search {
-		display: flex;
-		justify-content: space-between;
-		width: 100%;
-		align-items: center;
-		gap: .65rem;
-		padding: .55rem .65rem;
-		border-radius: 8px;
-		text-align: start;
-		font-size: .85rem;
-	}
-	.quick-results small { flex: none; color: #dbca9d; }
-	.quick-results a:hover, .quick-results a:focus-visible, .full-search:not(:disabled):hover { background: #353533; }
-	.full-search:disabled { opacity: .5; }
-	@media (max-width: 480px) {
-		discovery-search { --closed-width: var(--nav-height); }
 	}
 	@media (prefers-reduced-motion: reduce) {
 		.field, input {

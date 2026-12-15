@@ -1,0 +1,32 @@
+.back {
+	position: absolute;
+	top: max(1rem, env(safe-area-inset-top));
+	left: max(1rem, env(safe-area-inset-left));
+	display: inline-flex;
+	align-items: center;
+	gap: 0.45rem;
+	padding: 0.7rem 1rem;
+	color: #faf9ff;
+	background: #0c0b21a6;
+	backdrop-filter: blur(12px);
+	border: 1px solid #ffffff2b;
+	border-radius: 3rem;
+	font:
+		550 0.9rem / 1.35 system-ui,
+		"PingFang SC",
+		sans-serif;
+	text-decoration: none;
+}
+.back::before {
+	content: "";
+	width: 0.45rem;
+	height: 0.45rem;
+	border: solid currentColor;
+	border-width: 0 0 2px 2px;
+	transform: rotate(45deg);
+}
+.back:hover,
+.back:focus-visible {
+	background: #333144;
+	border-color: #ffffff88;
+}
