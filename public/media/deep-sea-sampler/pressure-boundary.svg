@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1050" height="497" viewBox="0 0 1050 497" role="img" aria-labelledby="title desc">
+<title id="title">前湿后干的压力与功能分区</title><desc id="desc">左侧湿区的采样水路从海洋进水并把正常滤液排回海洋；右侧常压干舱内的电机隔着静止压力壁向湿端传扭，没有贯穿轴或采样水路。</desc>
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0l10 5-10 5z" fill="#006c71"/></marker><marker id="torque" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0l10 5-10 5z" fill="#a04625"/></marker></defs>
+<rect width="1050" height="497" rx="24" fill="#f5f7f3"/>
+<g font-family="system-ui,'Noto Sans CJK SC','PingFang SC','Microsoft YaHei',sans-serif" fill="#172e32">
+<text x="39" y="50" font-size="27" font-weight="700">海水和转矩，走不同的路</text>
+<text x="40" y="81" font-size="16" fill="#455e62">2,000 m 概念工况 · 压力均为近似值 · 非比例图</text>
+<rect x="39" y="105" width="584" height="300" rx="16" fill="#dcf0ed" stroke="#82aaa9" stroke-width="2"/>
+<rect x="623" y="105" width="389" height="300" rx="16" fill="#f7eee1" stroke="#b8a38c" stroke-width="2"/>
+<text x="62" y="145" font-size="23" font-weight="700">前湿｜通海采样区</text>
+<text x="62" y="171" font-size="17">近环境压力：约 20 MPa 表压</text>
+<text x="657" y="145" font-size="23" font-weight="700">后干｜独立驱动舱</text>
+<text x="657" y="171" font-size="17">舱内：约 1 atm 绝压</text>
+<path d="M623 107v295" stroke="#233a40" stroke-width="12"/>
+<g font-size="19" font-weight="650">
+<rect x="140" y="202" width="126" height="51" rx="9" fill="#f8fdfc" stroke="#489296"/><text x="203" y="234" text-anchor="middle">湿端泵头</text>
+<rect x="319" y="202" width="184" height="51" rx="9" fill="#f8fdfc" stroke="#489296"/><text x="411" y="234" text-anchor="middle">选匣、过滤</text>
+<rect x="459" y="326" width="130" height="46" rx="8" fill="#f8fdfc" stroke="#489296"/><text x="524" y="355" text-anchor="middle">湿端从动件</text>
+<rect x="683" y="326" width="155" height="46" rx="8" fill="#fffbf5" stroke="#9f7e66"/><text x="760" y="355" text-anchor="middle">干端电机</text>
+<rect x="852" y="326" width="135" height="46" rx="8" fill="#fffbf5" stroke="#9f7e66"/><text x="919" y="355" text-anchor="middle">控制 / 供电</text>
+</g>
+<g stroke="#006c71" stroke-width="3" fill="none" marker-end="url(#arrow)"><path d="M69 227h63"/><path d="M267 227h45"/><path d="M411 254v37H73"/></g>
+<text x="72" y="211" font-size="15" fill="#006c71">海水</text>
+<text x="85" y="316" font-size="16" fill="#006c71">正常滤液排海</text>
+<path d="M682 349h-86" stroke="#a04625" stroke-width="3" stroke-dasharray="5 6" fill="none" marker-end="url(#torque)"/>
+<text x="647" y="304" font-size="16" fill="#8d3d23">隔壁磁耦传扭</text>
+<path d="M850 349h-12" stroke="#6c5144" stroke-width="2"/>
+<path d="M623 405v22" stroke="#233a40" stroke-width="2"/>
+<text x="623" y="456" font-size="19" font-weight="650" text-anchor="middle">静止压力壁 · 不通水 · 不穿轴</text>
+</g></svg>
