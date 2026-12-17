@@ -8,6 +8,13 @@ export const galleryConfig: GalleryConfig = {
 	},
 	albums: [
 		{
+			id: "daily-snapshots",
+			name: "日常随拍",
+			description: "校园的云、路过的楼，还有一顿饭。",
+			date: "2026-12-18",
+			tags: ["校园", "日常"],
+		},
+		{
 			id: "blog-art",
 			name: "博客画廊",
 			description: "曾在首页轮播的两幅油画。",
