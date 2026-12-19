@@ -1,5 +1,5 @@
 ---
-import { profileConfig } from "@/config";
+import Signature from "@/components/common/Signature.astro";
 import { url } from "@/utils/url-utils";
 import ReceiptBasket from "./ReceiptBasket.astro";
 import { journalReceipts } from "./ReceiptPrinter";
@@ -19,7 +19,7 @@ const receipt = entries[0];
 		<div class="feed">
 			<div class="paper">
 				<button type="button" class="grip" aria-label="撕下小票" title="拖动或点击撕下小票">
-					<strong>{profileConfig.name}</strong><span aria-hidden="true">/</span>每日工作
+					<Signature />每日工作
 				</button>
 				<div class="dates" role="group" aria-label="选择记录日期">
 					<button type="button" class="earlier" aria-label="更早的记录" aria-disabled="false" hidden={entries.length < 2}>
@@ -186,14 +186,9 @@ const receipt = entries[0];
 		font-weight: 700;
 		letter-spacing: .12em;
 	}
-	.grip strong {
-		font-size: 16px;
-		letter-spacing: .18em;
-	}
-	.grip span {
-		margin: 0 .75em;
-		font-weight: 400;
-		color: #898680;
+	.grip :global(.xuda-signature) {
+		margin-right: .7em;
+		vertical-align: -.1em;
 	}
 	.dates {
 		display: grid;

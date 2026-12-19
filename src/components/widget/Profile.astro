@@ -1,7 +1,6 @@
 ---
 import { Icon } from "astro-icon/components";
-import ImageWrapper from "@/components/common/ImageWrapper.astro";
-import DitherAvatar from "@/components/effects/DitherAvatar.astro";
+import brand from "@/config/brand.json";
 import { profileConfig } from "@/config/profileConfig";
 import { url } from "@/utils/url-utils";
 
@@ -20,17 +19,10 @@ const className = Astro.props.class;
     class="profile-avatar-link block relative mx-auto mt-1 lg:mx-0 lg:mt-0 mb-3
        max-w-48 lg:max-w-none overflow-hidden rounded-xl active:scale-95"
   >
-    <DitherAvatar>
-    <ImageWrapper
-      src={profileConfig.avatar || ""}
-      alt={profileConfig.name + " 的头像"}
-      class="profile-avatar-image mx-auto lg:w-full h-full lg:mt-0"
-      loading="eager"
-      fetchpriority="high"
-      widths={[350]}
-      sizes="350px"
-    />
-    </DitherAvatar>
+    <span class="profile-avatar-image block">
+      <img class="w-full dark:hidden" src={brand.avatar} alt={brand.name + " 的头像"} width="1200" height="1200" />
+      <img class="hidden w-full dark:block" src={brand.avatarDark} alt={brand.name + " 的头像"} width="1200" height="1200" />
+    </span>
   </a>
   <div class="px-2">
     <div

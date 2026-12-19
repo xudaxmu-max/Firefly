@@ -29,6 +29,10 @@ There is no dedicated unit-test framework configured. Before submitting changes,
 
 Use Conventional Commits, matching the current history: `feat: ...`, `fix: ...`, and `chore: ...`. Keep commits and PRs focused on one concern. PRs should include a concise summary, linked issues when relevant, validation commands run, and screenshots for UI changes. Discuss major features or design changes in an issue or discussion before implementation.
 
+## XUDA publication artwork
+
+Use the supplied XD avatars and XUDA lockups from `public/brand/` for XUDA's posts, photo exports, and share graphics. Keep the original proportions. Article templates and receipt headers add the signature automatically. Put original post photos in `public/media/<slug>/` (use `cover.*` for the cover), new albums in `public/gallery/<album>/`, and other owned uploads in `public/uploads/`. The Astro build signs the output copies. Use the built images when publishing photos elsewhere. Keep originals clean, check the lower-right corner for important labels, and avoid adding a second logo. Exclude third-party artwork and private material from the signed folders. Never copy a signed build output back over an original.
+
 ## Security & Configuration Tips
 
 Do not commit secrets, tokens, or service keys in config files. Keep deployment-specific settings in the target platform environment, and review generated files such as `dist`, `src/constants/lqips.json`, and `src/constants/icons.ts` before committing them.

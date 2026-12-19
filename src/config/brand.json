@@ -1,4 +1,7 @@
 {
 	"name": "XUDA",
-	"avatar": "/favicon/xuda.jpg"
+	"avatar": "/brand/avatar-light.png",
+	"avatarDark": "/brand/avatar-dark.png",
+	"signature": "/brand/xuda-black.svg",
+	"signatureWhite": "/brand/xuda-white.svg"
 }

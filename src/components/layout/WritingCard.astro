@@ -2,7 +2,7 @@
 import type { CollectionEntry } from "astro:content";
 import type { ComponentProps } from "astro/types";
 import { Icon } from "astro-icon/components";
-import { profileConfig } from "@/config";
+import Signature from "@/components/common/Signature.astro";
 import {
 	formatDateI18n,
 	formatDateTimeToYYYYMMDDHHmm,
@@ -28,17 +28,7 @@ const date = latest
 	<a href={getPostUrlBySlug(entry.id)} aria-label={entry.data.password ? `${title}，需要密码` : title}>
 		<cover-print class="frame" aria-hidden="true">
 			<WritingCover {entry} {latest} />
-			<span class="imprint">
-				{profileConfig.name === "XUDA" ? (
-					<svg viewBox="0 0 92 24" fill="currentColor">
-						<path d="M0 1h7.6l16.6 22h-7.6zM0 23l8-10.5 3.7 5-4.2 5.5z"/>
-						<path fill="#c9cacf" d="M12.6 6.5 16.8 1h7.5l-8 10.5Z"/>
-						<path d="M26 2h5.6v11.5a4.5 4.5 0 0 0 9 0V2H46v11.7c0 5.8-4 9-10 9s-10-3.2-10-9Z"/>
-						<path fill-rule="evenodd" d="M50 2h8c7.6 0 11.6 3.9 11.6 10S65.6 22 58 22h-8zm5.5 4.8v10.4H58c4 0 6-1.9 6-5.2s-2-5.2-6-5.2Z"/>
-						<path d="M69 22 77.6 2h5.8L92 22h-6L80.5 8.3 75 22Z"/>
-					</svg>
-				) : profileConfig.name}
-			</span>
+			<span class="imprint"><Signature /></span>
 			{entry.data.password && <span class="locked"><Icon name="material-symbols:lock-rounded" is:inline /></span>}
 		</cover-print>
 		<div class="caption">
@@ -148,7 +138,7 @@ const date = latest
 		padding-inline: .62em;
 		border-radius: .66em;
 	}
-	.imprint svg { width: 3.85em; height: 1em; }
+	.imprint :global(.xuda-signature) { font-size: 1.12em; }
 	.locked {
 		right: var(--mark-inset, .75rem);
 		width: 2em;

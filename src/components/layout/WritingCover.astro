@@ -10,15 +10,24 @@ interface Props {
 }
 const { entry, latest = false } = Astro.props;
 const image = processCoverImageSync(entry.data.image, entry.id);
+// The card supplies a fixed mark, independent of object-fit cropping.
+const cardImage =
+	import.meta.env.PROD &&
+	image &&
+	/^\/media\/(?!previous-blog\/)[^/]+\/cover\.(?:jpe?g|png|webp|avif)$/i.test(
+		image,
+	)
+		? `/brand/cards${image}`
+		: image;
 // 以文章标识选择固定的装饰插画，换页、筛选时保持一致。
 const artwork =
 	Array.from(entry.id).reduce((n, ch) => n + ch.charCodeAt(0), 0) % 6;
 ---
 
 <div class:list={["visual", `scene-${artwork}`, { latest }]}>
-	{image && (
+	{cardImage && (
 		<CoverImage
-			src={image}
+			src={cardImage}
 			basePath={getFileDirFromPath(entry.filePath || "")}
 			alt=""
 			class="cover"

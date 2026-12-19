@@ -1,6 +1,6 @@
 ---
 import { readdir } from "node:fs/promises";
-import { profileConfig } from "@/config";
+import Signature from "@/components/common/Signature.astro";
 
 // 只把日期放到首页，解锁时才按需请求该日的密文。
 const dates = (await readdir("public/work-log", { withFileTypes: true }))
@@ -62,7 +62,7 @@ const dates = (await readdir("public/work-log", { withFileTypes: true }))
 		<div class="slips"></div>
 		<template>
 			<button type="button" class="slip">
-				<span class="byline"><b>{profileConfig.name}</b> / 每日工作</span>
+				<span class="byline"><Signature /> 每日工作</span>
 				<time></time>
 				<span class="summary">
 					<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2"/></svg>
@@ -74,7 +74,7 @@ const dates = (await readdir("public/work-log", { withFileTypes: true }))
 		<button type="button" class="older" hidden>更早的小票</button>
 	</div>
 	<section class="slip full" hidden>
-		<span class="byline"><b>{profileConfig.name}</b> / 每日工作</span>
+		<span class="byline"><Signature /> 每日工作</span>
 		<time></time>
 		<span class="unlocked" role="status" hidden>
 			<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0M12 15v2"/></svg>
@@ -184,7 +184,7 @@ const dates = (await readdir("public/work-log", { withFileTypes: true }))
 	}
 	.slip:focus-visible { outline: 3px solid #525156 !important; outline-offset: -9px !important; }
 	.byline { font: 650 .78rem/1.4 system-ui, sans-serif; letter-spacing: .1em; }
-	.byline b { letter-spacing: .18em; }
+	.byline :global(.xuda-signature) { vertical-align: -.1em; margin-right: .4em; }
 	.slip time { letter-spacing: .045em; font-weight: 600; font-size: 1.14rem; }
 	.summary {
 		border-block: 1px dashed #605b5370;

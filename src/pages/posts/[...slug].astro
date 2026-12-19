@@ -14,6 +14,7 @@ import { Icon } from "astro-icon/components";
 import dayjs from "dayjs";
 import utc from "dayjs/plugin/utc";
 import CoverImage from "@/components/common/CoverImage.astro";
+import Signature from "@/components/common/Signature.astro";
 import ReadingIndex from "@/components/layout/ReadingIndex.astro";
 import { coverImageConfig } from "@/config/coverImageConfig";
 import { profileConfig } from "@/config/profileConfig";
@@ -108,7 +109,10 @@ const jsonLd = {
     <article id="post-container" data-repeats-title={repeatsTitle || undefined} class="relative w-full px-6 md:px-9 pt-6 pb-4">
       <header class="reading-title">
         <h1 data-pagefind-body data-pagefind-weight="10" data-pagefind-meta="title">{entry.data.title}</h1>
-        <time datetime={published}>{published}</time>
+        <div class="post-byline">
+          <Signature />
+          <time datetime={published}>{published}</time>
+        </div>
       </header>
       {
         showPostCover && processedImage && (
@@ -240,9 +244,16 @@ const jsonLd = {
     text-wrap: balance;
     color: var(--ink);
   }
-  .reading-title time {
-    display: block;
+  .post-byline {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: .85rem;
     margin-top: .9rem;
+    font-size: 1.12rem;
+    color: var(--ink);
+  }
+  .reading-title time {
     color: var(--silver);
     font-size: .96rem;
     font-variant-numeric: tabular-nums;

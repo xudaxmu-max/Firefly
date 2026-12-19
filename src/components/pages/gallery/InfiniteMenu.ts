@@ -16,7 +16,7 @@ export function mountInfiniteMenu(
 	const controller = new AbortController();
 	const { signal } = controller;
 	const reduced = matchMedia("(prefers-reduced-motion: reduce)");
-	const tiles = new Map<string, HTMLImageElement>();
+	const tiles = new Map<string, HTMLSpanElement>();
 	const stride = Math.min(5, Math.max(1, Math.floor(photos.length / 2.5)));
 	const indexOf = (column: number, row: number) =>
 		wrap(row * stride + column, photos.length);
@@ -43,7 +43,7 @@ export function mountInfiniteMenu(
 				time: number;
 				vx: number;
 				vy: number;
-				tile?: HTMLImageElement;
+				tile?: HTMLSpanElement;
 		  }
 		| undefined;
 	let dragging = false;
@@ -104,13 +104,16 @@ export function mountInfiniteMenu(
 				seen.add(key);
 				let tile = tiles.get(key);
 				if (!tile) {
-					tile = new Image();
-					tile.alt = "";
-					tile.draggable = false;
-					tile.decoding = "async";
+					tile = document.createElement("span");
+					tile.className = "photo-tile";
+					const image = new Image();
+					image.alt = "";
+					image.draggable = false;
+					image.decoding = "async";
 					tile.dataset.col = String(col);
 					tile.dataset.row = String(row);
-					tile.src = photos[indexOf(col, row)].href;
+					image.src = photos[indexOf(col, row)].href;
+					tile.append(image);
 					tiles.set(key, tile);
 					stage.append(tile);
 				}
@@ -185,7 +188,7 @@ export function mountInfiniteMenu(
 				time: e.timeStamp,
 				vx: 0,
 				vy: 0,
-				tile: e.target instanceof HTMLImageElement ? e.target : undefined,
+				tile: e.target instanceof HTMLSpanElement ? e.target : undefined,
 			};
 		},
 		{ signal },

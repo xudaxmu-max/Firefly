@@ -1,0 +1,58 @@
+/* Externally hosted files stay at their original URLs. Keep the stamp inside
+   the photo frame even when object-fit crops a thumbnail. */
+:is(.gallery-image, .photo-tile, photo-wall .strip a, .dynamic-gallery-grid-item,
+    .dynamic-gallery-stage, .f-panzoom__wrapper):has(img[src^="https://tu.87651818.xyz/file/pic/blog/"])::after,
+.work-photos a:has(img):not([href^="https://blog.87651818.xyz/media/"], [href^="https://blog.87651818.xyz/gallery/"], [href^="https://blog.87651818.xyz/uploads/"])::after,
+:is(#post-container, .dynamic-content) .signed-figure::after {
+	content: "";
+	position: absolute;
+	z-index: 1;
+	right: 3%;
+	bottom: 5%;
+	width: clamp(36px, 19%, 118px);
+	aspect-ratio: 2560 / 585;
+	background: url("/brand/xuda-white.svg") center / contain no-repeat;
+	filter: drop-shadow(0 1px 2px #000d) drop-shadow(0 0 1px #000a);
+	pointer-events: none;
+}
+
+.work-photos a:has(img), .signed-figure, photo-wall .strip a {
+	position: relative;
+}
+
+/* Keep the signed corner in view when locally published photos are cropped. */
+:is(.photo-tile, photo-wall .strip, .gallery-image) img[src*="/gallery/"]:not(
+	[src*="/gallery/blog-art/"], [src*="/gallery/workbench/"], [src*="/gallery/firefly-2026/"]
+) {
+	object-position: right bottom;
+}
+
+.work-photos a:has(img) {
+	display: grid;
+}
+
+.work-photos a:has(img)::after {
+	width: min(40%, 82px) !important;
+}
+
+.signed-figure {
+	display: inline-block;
+	vertical-align: middle;
+	max-width: 100%;
+}
+
+.signed-figure > img {
+	display: block;
+	margin: 0;
+}
+
+/* Leave diagram labels unobstructed. */
+:is(#post-container, .dynamic-content) .signed-figure.diagram::after {
+	position: static;
+	display: block;
+	width: 4rem;
+	margin: .45rem 0 0 auto;
+	background: var(--ink);
+	mask: url("/brand/xuda-black.svg") center / contain no-repeat;
+	filter: none;
+}

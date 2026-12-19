@@ -1,6 +1,7 @@
 ---
 import { Icon } from "astro-icon/components";
 import { backgroundWallpaper, navBarConfig, profileConfig } from "@/config";
+import brand from "@/config/brand.json";
 import BubbleMenu from "./BubbleMenu.astro";
 import DiscoverySearch from "./DiscoverySearch.astro";
 
@@ -18,7 +19,8 @@ const activeMore = extra.some((link) => current(link.url));
 
 <header class="home-nav">
 	<a class="brand" href="/" aria-label={profileConfig.name + " 首页"}>
-		<img src={profileConfig.avatar} alt="" width="25" height="25" />
+		<img src={brand.avatar} alt="" width="32" height="32" />
+		<img class="night" src={brand.avatarDark} alt="" width="32" height="32" />
 		<span class="brand-name">{profileConfig.name}</span>
 	</a>
 	<nav aria-label="主导航">
@@ -145,8 +147,8 @@ const activeMore = extra.some((link) => current(link.url));
 	}
 	.brand {
 		height: var(--nav-height);
-		gap: 9px;
-		padding: 0 16px;
+		gap: 7px;
+		padding: 0 15px 0 6px;
 		justify-self: start;
 		font-weight: 650;
 	}
@@ -158,11 +160,13 @@ const activeMore = extra.some((link) => current(link.url));
 		outline-offset: 2px;
 	}
 	.brand img {
-		width: 25px;
-		height: 25px;
+		width: 32px;
+		height: 32px;
 		object-fit: cover;
 		border-radius: 50%;
 	}
+	.brand .night, :global(html.dark) .brand img:first-child { display: none; }
+	:global(html.dark) .brand .night { display: block; }
 	.nav-actions {
 		display: flex;
 		gap: 10px;
@@ -314,7 +318,7 @@ const activeMore = extra.some((link) => current(link.url));
 			transform: translateX(50%);
 		}
 		.brand {
-			padding: 0 12px;
+			padding: 0 12px 0 6px;
 		}
 	}
 	@media (max-width: 390px) {
@@ -335,7 +339,8 @@ const activeMore = extra.some((link) => current(link.url));
 		}
 	}
 	@media (max-width: 360px) {
-		.brand img, summary svg:last-child { display: none; }
+		.brand { padding: 0 6px; }
+		.brand-name, summary svg:last-child { display: none; }
 	}
 	@media (min-width: 941px) {
 		#home-menu.mobile-only { display: none; }

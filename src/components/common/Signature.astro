@@ -1,0 +1,22 @@
+---
+import brand from "@/config/brand.json";
+---
+
+<span
+	class="xuda-signature"
+	role="img"
+	aria-label={brand.name}
+	style={{ "--signature": `url("${brand.signature}")` }}
+></span>
+
+<style>
+	.xuda-signature {
+		display: inline-block;
+		vertical-align: middle;
+		height: 1em;
+		aspect-ratio: 2560 / 585;
+		flex: none;
+		background: currentColor;
+		mask: var(--signature) center / contain no-repeat;
+	}
+</style>

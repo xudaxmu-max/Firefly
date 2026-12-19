@@ -11,6 +11,7 @@ import type { APIContext } from "astro";
 import { experimental_AstroContainer as AstroContainer } from "astro/container";
 import sanitizeHtml from "sanitize-html";
 import { siteConfig } from "@/config";
+import brand from "@/config/brand.json";
 import pkg from "../../package.json";
 
 function stripInvalidXmlChars(str: string): string {
@@ -26,6 +27,8 @@ export async function GET(context: APIContext): Promise<Response> {
 	const renderers = await loadRenderers([getMDXRenderer()]);
 	const container = await AstroContainer.create({ renderers });
 	const feedItems: RSSFeedItem[] = [];
+	const avatar = new URL(brand.avatar, context.site ?? siteConfig.site_url);
+	const signature = `<p><img src="${avatar.href}" alt="${brand.name}" width="48" height="48" /></p>`;
 	for (const post of blog) {
 		if (post.data.password) {
 			feedItems.push({
@@ -45,9 +48,11 @@ export async function GET(context: APIContext): Promise<Response> {
 			pubDate: post.data.published,
 			description: post.data.description || "",
 			link: url(`/posts/${post.id}/`),
-			content: sanitizeHtml(cleanedContent, {
-				allowedTags: sanitizeHtml.defaults.allowedTags.concat(["img"]),
-			}),
+			content:
+				signature +
+				sanitizeHtml(cleanedContent, {
+					allowedTags: sanitizeHtml.defaults.allowedTags.concat(["img"]),
+				}),
 		});
 	}
 	return rss({

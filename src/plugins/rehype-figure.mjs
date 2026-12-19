@@ -11,7 +11,10 @@ export default function rehypeFigure() {
 	return (tree) => {
 		visit(tree, "element", (node, index, parent) => {
 			// 只处理 img 元素
-			if (node.tagName !== "img") {
+			if (
+				node.tagName !== "img" ||
+				parent?.properties?.className?.includes("signed-figure")
+			) {
 				return;
 			}
 
@@ -36,21 +39,30 @@ export default function rehypeFigure() {
 
 			// 获取 alt 属性
 			const alt = imgProps.alt;
+			const src = String(imgProps.src || "");
+			const diagram = /\.svg(?:[?#]|$)/i.test(src);
+			const frame =
+				src.startsWith("https://tu.87651818.xyz/file/pic/blog/") ||
+				/^(?:\.{1,2}\/|\/_astro\/)/.test(src) ||
+				(src.startsWith("/media/") &&
+					!src.startsWith("/media/previous-blog/") &&
+					(diagram || /\.gif(?:[?#]|$)/i.test(src)));
+			const image = frame
+				? h(diagram ? "span.signed-figure.diagram" : "span.signed-figure", [
+						h("img", imgProps),
+					])
+				: h("img", imgProps);
 
 			// 如果没有 alt 属性或 alt 为空字符串，则只更新属性并保持原样
 			if (!alt || alt.trim() === "") {
-				node.properties = imgProps;
+				if (frame && parent && typeof index === "number")
+					parent.children[index] = image;
+				else node.properties = imgProps;
 				return;
 			}
 
 			// 创建 figure 元素，包含处理后的 img 和居中的 figcaption
-			const figure = h("figure", [
-				// 使用原始属性的 img 节点
-				h("img", {
-					...imgProps,
-				}),
-				h("figcaption", alt),
-			]);
+			const figure = h("figure", [image, h("figcaption", alt)]);
 
 			// 居中显示
 			const centerFigure = h("center", figure);
