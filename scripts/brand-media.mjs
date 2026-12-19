@@ -39,12 +39,12 @@ export async function signedImage(input, marks) {
 	const { width, height } = meta.autoOrient;
 	if (Math.min(width, height) < 96) return;
 	const w = Math.round(
-		Math.min(width * 0.28, height * 0.42, Math.max(86, width * 0.135)),
+		Math.min(width * 0.18, height * 0.3, Math.max(48, width * 0.08)),
 	);
 	const h = Math.round((w * 585) / 2560);
 	const inset = Math.max(4, Math.round(Math.min(width, height) * 0.042));
-	const left = width - w - inset;
-	const top = height - h - inset;
+	const left = inset;
+	const top = inset;
 	const region = await pic
 		.clone()
 		.autoOrient()

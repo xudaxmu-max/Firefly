@@ -3,16 +3,17 @@
 :is(.gallery-image, .photo-tile, photo-wall .strip a, .dynamic-gallery-grid-item,
     .dynamic-gallery-stage, .f-panzoom__wrapper):has(img[src^="https://tu.87651818.xyz/file/pic/blog/"])::after,
 .work-photos a:has(img):not([href^="https://blog.87651818.xyz/media/"], [href^="https://blog.87651818.xyz/gallery/"], [href^="https://blog.87651818.xyz/uploads/"])::after,
-:is(#post-container, .dynamic-content) .signed-figure::after {
+:is(#post-container, .dynamic-content) .signed-figure:not(.diagram)::after {
 	content: "";
 	position: absolute;
 	z-index: 1;
-	right: 3%;
-	bottom: 5%;
-	width: clamp(36px, 19%, 118px);
+	left: 4%;
+	top: 4%;
+	width: clamp(30px, 8%, 84px);
 	aspect-ratio: 2560 / 585;
 	background: url("/brand/xuda-white.svg") center / contain no-repeat;
-	filter: drop-shadow(0 1px 2px #000d) drop-shadow(0 0 1px #000a);
+	opacity: .9;
+	filter: drop-shadow(0 1px 1px #0009);
 	pointer-events: none;
 }
 
@@ -24,7 +25,7 @@
 :is(.photo-tile, photo-wall .strip, .gallery-image) img[src*="/gallery/"]:not(
 	[src*="/gallery/blog-art/"], [src*="/gallery/workbench/"], [src*="/gallery/firefly-2026/"]
 ) {
-	object-position: right bottom;
+	object-position: left top;
 }
 
 .work-photos a:has(img) {
@@ -32,7 +33,7 @@
 }
 
 .work-photos a:has(img)::after {
-	width: min(40%, 82px) !important;
+	width: clamp(15px, 10%, 48px) !important;
 }
 
 .signed-figure {
@@ -46,12 +47,19 @@
 	margin: 0;
 }
 
-/* Leave diagram labels unobstructed. */
-:is(#post-container, .dynamic-content) .signed-figure.diagram::after {
+/* Keep the top-left signature just above diagrams with a title in that corner.
+   Fancybox preserves the original SVG path in data-original-src. */
+:is(#post-container, .dynamic-content) .signed-figure.diagram::before,
+:is(#post-container, .dynamic-content) figure:has(> img:is(
+	[src^="/media/"][src$=".svg"]:not([src^="/media/previous-blog/"]),
+	[data-original-src^="/media/"][data-original-src$=".svg"]:not([data-original-src^="/media/previous-blog/"])
+))::before {
+	content: "";
 	position: static;
 	display: block;
-	width: 4rem;
-	margin: .45rem 0 0 auto;
+	width: clamp(34px, 8%, 54px);
+	aspect-ratio: 2560 / 585;
+	margin: 0 auto .4rem 0;
 	background: var(--ink);
 	mask: url("/brand/xuda-black.svg") center / contain no-repeat;
 	filter: none;
