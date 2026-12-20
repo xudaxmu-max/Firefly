@@ -1,0 +1,15 @@
+This tool uses Mediabunny and @mediabunny/mp3-encoder 1.66.8 (MPL-2.0),
+including LAME 3.100 (LGPL version 2 or later). The LAME binary is
+unmodified from the upstream encoder package.
+
+Local copies: MPL-2.0.txt, LAME-COPYING.txt and LAME-LICENSE.txt.
+Exact source, LAME source archive, reproducible build and replacement instructions:
+https://github.com/Vanilagy/mediabunny/tree/v1.66.8/packages/mp3-encoder
+
+Mediabunny source:
+https://github.com/Vanilagy/mediabunny/tree/v1.66.8
+LAME project:
+https://lame.sourceforge.io/
+
+This site's integration source:
+https://github.com/xudaxmu-max/Firefly/blob/master/src/utils/mp4-audio.ts

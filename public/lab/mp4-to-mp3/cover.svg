@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="600" viewBox="0 0 960 600">
+  <defs>
+    <linearGradient id="bg" x2="1" y2="1" gradientUnits="objectBoundingBox">
+      <stop stop-color="#161c33"/><stop offset="1" stop-color="#382859"/>
+    </linearGradient>
+    <pattern id="dots" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1.5" fill="#dfd4ff" opacity=".17"/>
+    </pattern>
+  </defs>
+  <path fill="url(#bg)" d="M0 0h960v600H0z"/><path fill="url(#dots)" d="M0 0h960v600H0z"/>
+  <g fill="#e5dbff" font-family="system-ui,sans-serif" font-weight="700">
+    <text x="70" y="106" font-size="23" letter-spacing="6">XUDA / LAB</text>
+    <text x="67" y="253" font-size="77">MP4 → MP3</text>
+    <text x="71" y="317" font-size="24" letter-spacing="4">LOCAL AUDIO EXTRACTOR</text>
+  </g>
+  <g stroke="#d6baff" stroke-width="12" stroke-linecap="round">
+    <path d="M76 449v24m32-34v44m32-68v92m32-110v128m32-91v54m32-71v88m32-62v36m32-25v14m32-30v46m32-79v112m32-98v84m32-64v44m32-32v20"/>
+    <path opacity=".44" d="M511 460h372"/>
+  </g>
+  <circle cx="820" cy="157" r="36" fill="none" stroke="#d6baff" stroke-width="2" opacity=".75"/>
+  <path d="m813 143 22 14-22 14z" fill="#d6baff"/>
+</svg>
