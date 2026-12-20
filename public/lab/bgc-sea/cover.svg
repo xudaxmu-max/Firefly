@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="600" viewBox="0 0 960 600">
+  <defs>
+    <linearGradient id="bg" x1="0" x2="1" y1="0" y2="1"><stop stop-color="#f9f8f4"/><stop offset="1" stop-color="#efeee9"/></linearGradient>
+    <pattern id="grid" width="36" height="36" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.7" fill="#191919" opacity=".19"/></pattern>
+    <path id="wave" d="M-20 408 C107 408 159 264 260 264 S394 410 490 410 599 213 723 213 850 352 980 352"/>
+  </defs>
+  <rect width="960" height="600" fill="url(#bg)"/>
+  <rect width="960" height="600" fill="url(#grid)"/>
+  <g font-family="Arial,sans-serif" font-weight="700">
+    <text x="58" y="116" fill="#d8102c" font-size="74" letter-spacing="-3">BGC-SEA</text>
+    <text x="62" y="165" fill="#383838" font-size="24" letter-spacing="5">LIVE MONITOR</text>
+  </g>
+  <g stroke-width="11" stroke-linecap="round" fill="none">
+    <use href="#wave" stroke="#252426" transform="translate(0 15)"/>
+    <use href="#wave" stroke="#e85c12" stroke-dasharray="23 19" transform="translate(0 100)"/>
+  </g>
+  <path d="M723 108V450" stroke="#222" stroke-width="3" stroke-dasharray="7 5"/>
+  <circle cx="723" cy="228" r="22" fill="#242426" stroke="white" stroke-width="8"/>
+  <rect x="702" y="292" width="42" height="42" fill="white" stroke="#e85c12" stroke-width="10"/>
+  <rect x="666" y="55" width="114" height="60" rx="30" fill="#c4f487"/>
+  <g transform="translate(707 63)" stroke="#1a1a1a" stroke-width="4.5" fill="none"><rect x="1" y="18" width="30" height="23" rx="5"/><path d="M7 18V12a9 9 0 0 1 18 0v6M16 26v7"/></g>
+</svg>

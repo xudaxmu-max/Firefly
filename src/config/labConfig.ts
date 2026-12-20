@@ -1,5 +1,11 @@
 export const labConfig = [
 	{
+		title: "BGC-SEA 仪器监测",
+		kind: "工具",
+		href: "/lab/bgc-sea/",
+		cover: "/lab/bgc-sea/cover.svg",
+	},
+	{
 		title: "MP4 转 MP3",
 		kind: "工具",
 		href: "/lab/mp4-to-mp3/",
