@@ -1,0 +1,206 @@
+---
+import MainGridLayout from "@/layouts/MainGridLayout.astro";
+import { url } from "@/utils/url-utils";
+---
+
+<MainGridLayout title="MP4 转 MP3" description="在浏览器中从 MP4 视频提取 MP3 音频，不上传原文件。">
+	<mp4-audio-tool class="card-base audio-tool">
+		<a class="back" href={url("/projects/")}>← 返回实验室</a>
+		<header>
+			<p class="eyebrow">XUDA LAB / 音频工具</p>
+			<h1>MP4 转 MP3</h1>
+			<p class="intro">从视频中提取音频。文件只在当前浏览器处理，不上传。</p>
+		</header>
+
+		<form>
+			<div class="drop" data-drop>
+				<label for="mp4-source">选择 MP4 文件</label>
+				<p id="mp4-hint">也可以拖放到这里，单个文件最大 200 MB。</p>
+				<input id="mp4-source" type="file" accept=".mp4,video/mp4" aria-describedby="mp4-hint" />
+				<p class="selection" data-selection hidden></p>
+			</div>
+			<div class="controls">
+				<label for="mp3-bitrate">音频码率</label>
+				<select id="mp3-bitrate">
+					<option value="128000">128 kbps</option>
+					<option value="192000" selected>192 kbps（默认）</option>
+					<option value="320000">320 kbps</option>
+				</select>
+				<button class="action" type="submit" disabled>转换为 MP3</button>
+			</div>
+			<progress max="100" aria-label="转换进度" hidden></progress>
+			<p data-status role="status" aria-live="polite"></p>
+		</form>
+		<div class="result" data-result hidden>
+			<audio controls preload="metadata" aria-label="试听转换后的 MP3"></audio>
+			<a class="action" data-download download>下载 MP3</a>
+		</div>
+		<noscript>请启用 JavaScript 后再使用此工具。</noscript>
+		<p class="credit">
+			需要浏览器支持视频里的音频编码。编码由
+			<a href="https://mediabunny.dev/guide/extensions/mp3-encoder">Mediabunny</a>
+			与 <a href="https://lame.sourceforge.io/">LAME</a> 提供。
+			<a href={url("/lab/mp4-to-mp3/licenses/NOTICE.txt")}>源码与许可证</a>
+		</p>
+	</mp4-audio-tool>
+</MainGridLayout>
+
+<script>
+	import { AudioFileError, encodeMp3 } from "@/utils/mp4-audio";
+
+	const maxSize = 200_000_000;
+
+	class Mp4AudioTool extends HTMLElement {
+		private events?: AbortController;
+		private resultUrl?: string;
+
+		connectedCallback() {
+			this.events?.abort();
+			const events = new AbortController();
+			this.events = events;
+			const options = { signal: events.signal };
+			const input = this.querySelector<HTMLInputElement>("#mp4-source")!;
+			const bitrate = this.querySelector<HTMLSelectElement>("#mp3-bitrate")!;
+			const convert = this.querySelector<HTMLButtonElement>("button")!;
+			const drop = this.querySelector<HTMLElement>("[data-drop]")!;
+			const status = this.querySelector<HTMLElement>("[data-status]")!;
+			const selection = this.querySelector<HTMLElement>("[data-selection]")!;
+			const result = this.querySelector<HTMLElement>("[data-result]")!;
+			const download = this.querySelector<HTMLAnchorElement>("[data-download]")!;
+			const audio = this.querySelector<HTMLAudioElement>("audio")!;
+			const progress = this.querySelector<HTMLProgressElement>("progress")!;
+			let file: File | undefined;
+			let busy = false;
+
+			const clearResult = () => {
+				result.hidden = true;
+				audio.pause();
+				audio.removeAttribute("src");
+				audio.load();
+				download.removeAttribute("href");
+				this.revokeResult();
+			};
+			const choose = (candidate?: File) => {
+				if (busy) return;
+				clearResult();
+				progress.hidden = true;
+				selection.hidden = true;
+				selection.textContent = "";
+				file = undefined;
+				convert.disabled = true;
+				if (!candidate) {
+					status.textContent = "";
+				} else if (!/\.mp4$/i.test(candidate.name) || candidate.size === 0) {
+					status.textContent = "请选择一个非空的 MP4 文件。";
+				} else if (candidate.size > maxSize) {
+					status.textContent = "文件超过 200 MB，请先截取需要的片段。";
+				} else {
+					file = candidate;
+					selection.hidden = false;
+					selection.textContent = `${file.name} · ${(file.size / 1_000_000).toFixed(2)} MB`;
+					status.textContent = "已选中文件，可以开始转换。";
+					convert.disabled = false;
+				}
+			};
+			input.addEventListener("change", () => choose(input.files?.[0]), options);
+			drop.addEventListener("dragover", (event) => {
+				event.preventDefault();
+				if (!busy) drop.classList.add("dragging");
+			}, options);
+			drop.addEventListener("dragleave", () => drop.classList.remove("dragging"), options);
+			drop.addEventListener("drop", (event) => {
+				event.preventDefault();
+				drop.classList.remove("dragging");
+				if (busy) return;
+				input.value = "";
+				const files = event.dataTransfer?.files;
+				if (files && files.length > 1) {
+					choose();
+					status.textContent = "一次只能转换一个 MP4 文件。";
+					return;
+				}
+				choose(files?.[0]);
+			}, options);
+
+			this.querySelector("form")!.addEventListener("submit", async (event) => {
+				event.preventDefault();
+				if (!file || busy) return;
+				const source = file;
+				clearResult();
+				busy = true;
+				convert.disabled = input.disabled = bitrate.disabled = true;
+				progress.hidden = false;
+				progress.removeAttribute("value");
+				status.textContent = "正在读取音轨…";
+				try {
+					const mp3 = await encodeMp3(source, Number(bitrate.value), events.signal, (fraction) => {
+						if (!events.signal.aborted) {
+							progress.value = 100 * fraction;
+							if (status.textContent !== "正在转换音频…") status.textContent = "正在转换音频…";
+						}
+					});
+					if (events.signal.aborted) return;
+					this.resultUrl = URL.createObjectURL(mp3);
+					audio.src = this.resultUrl;
+					download.href = this.resultUrl;
+					download.download = `${source.name.replace(/\.mp4$/i, "")}.mp3`;
+					result.hidden = false;
+					progress.value = 100;
+					status.textContent = "转换完成，可以试听或下载。";
+				} catch (error) {
+					if (events.signal.aborted) return;
+					progress.hidden = true;
+					status.textContent = error instanceof AudioFileError
+						? error.message
+						: "没能转换这个文件。文件可能已损坏，或浏览器不支持它的音频编码。";
+				} finally {
+					if (!events.signal.aborted) {
+						busy = false;
+						convert.disabled = !file;
+						input.disabled = bitrate.disabled = false;
+					}
+				}
+			}, options);
+		}
+
+		private revokeResult() {
+			if (this.resultUrl) URL.revokeObjectURL(this.resultUrl);
+			this.resultUrl = undefined;
+		}
+
+		disconnectedCallback() {
+			this.events?.abort();
+			this.revokeResult();
+		}
+	}
+
+	if (!customElements.get("mp4-audio-tool")) customElements.define("mp4-audio-tool", Mp4AudioTool);
+</script>
+
+<style>
+	.audio-tool { display: block; color: var(--content-text); padding: clamp(1.2rem, 5vw, 3rem); }
+	.audio-tool [hidden] { display: none; }
+	.back, .credit a { color: var(--primary); text-underline-offset: .2rem; }
+	.back:hover, .credit a:hover { text-decoration: underline; }
+	header { margin-block: 2rem 1.4rem; }
+	.eyebrow { color: var(--content-meta); font-size: .76rem; font-weight: 700; letter-spacing: .12em; }
+	h1 { font-size: clamp(2rem, 5vw, 3rem); line-height: 1.2; font-weight: 750; margin-block: .4rem .7rem; }
+	.intro, .credit, #mp4-hint { color: var(--content-meta); line-height: 1.55; }
+	.drop { border: 1px dashed var(--primary); border-radius: 1rem; padding: 1.3rem; display: grid; gap: .55rem; }
+	.drop.dragging { outline: 2px solid var(--primary); outline-offset: 3px; }
+	.drop label { font-weight: 700; }
+	.drop input { font-size: .9rem; max-width: 100%; }
+	.drop input::file-selector-button, select, .action { border: 1px solid var(--line-divider); border-radius: .6rem; padding: .5rem .8rem; font: inherit; }
+	.drop input::file-selector-button { margin-inline-end: .6rem; cursor: pointer; }
+	.selection { overflow-wrap: anywhere; }
+	.controls { display: flex; flex-wrap: wrap; align-items: center; gap: .65rem; margin-top: 1.1rem; }
+	select { background: var(--card-bg); color: inherit; }
+	.action { display: inline-block; border-color: var(--primary); color: var(--content-text); cursor: pointer; font-weight: 650; }
+	.action:hover:not(:disabled), .action:focus-visible { color: var(--primary); }
+	button:disabled { opacity: .55; cursor: not-allowed; }
+	progress { width: 100%; margin-top: .9rem; accent-color: var(--primary); }
+	[data-status]:not(:empty) { margin-top: .6rem; }
+	.result { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; margin-top: 1rem; }
+	audio { max-width: 100%; }
+	.credit { margin-top: 1.5rem; font-size: .84rem; }
+</style>
