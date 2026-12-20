@@ -44,6 +44,7 @@ function readings(){return live()&&msg&&ok(msg.a)&&Math.abs(msg.t-msg.a)<=4000&&
 function row(a,b){return '<div class="row"><span>'+a+'</span><strong>'+b+'</strong></div>'}
 function tableData(el,list){el.innerHTML=list.map((label,i)=>'<button data-key="'+i+'" aria-pressed="'+(i===(el.id==='ranges'?span:m))+'">'+label+'</button>').join('')}
 function switchPage(i){
+ if(i!==2)exitFlowZoom();
  tab=i;document.body.dataset.page=tab;focusT=0;if(tab===0&&m>2)m=0;
  if(tab!==2)previewFlow=false;
  $$('nav button').forEach((el,j)=>j===i?el.setAttribute('aria-current','page'):el.removeAttribute('aria-current'));

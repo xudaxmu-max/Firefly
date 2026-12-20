@@ -22,6 +22,7 @@ function openSource(){
  if(production){$('#dialogTitle').tabIndex=-1;$('#dialogTitle').focus({preventScroll:true})}
 }
 function resetLink(next){
+ releaseScene();
  const old=client;client=null;if(old)old.end(true);
  msg=null;runPlan=null;historyMap.clear();receive=0;stage=next;focusT=0;previewFlow=false;previousRender='';lastSource='';
  for(const id of ['route','parts','steps','events','stats'])$('#'+id).replaceChildren();
