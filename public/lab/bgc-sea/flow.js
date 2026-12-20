@@ -67,6 +67,21 @@ function createScene(){
    update()
   }
  };
+ // A pinch can suppress the browser's synthesized click on the next tap.
+ // Accept a short, stationary touch release and cancel its duplicate click.
+ let tap=null;
+ panel.ontouchstart=e=>{
+  const b=e.target.closest('button[data-scale],button[data-area],button[data-expand]');
+  const t=e.touches[0];
+  tap=b&&!b.disabled&&e.touches.length===1?[b,t.clientX,t.clientY,t.identifier]:null
+ };
+ panel.ontouchcancel=()=>{tap=null};
+ panel.ontouchend=e=>{
+  const start=tap,t=e.changedTouches[0];tap=null;
+  if(!start||!t||!e.cancelable||e.touches.length||start[3]!==t.identifier)return;
+  if(Math.hypot(t.clientX-start[1],t.clientY-start[2])>10)return;
+  e.preventDefault();start[0].click()
+ };
  board.onpointerdown=e=>{
   if(e.target.closest('button')||e.button!==0||contacts.size>=2)return;
   contacts.set(e.pointerId,coord(e));board.setPointerCapture(e.pointerId)
