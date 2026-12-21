@@ -8,6 +8,12 @@ export const galleryConfig: GalleryConfig = {
 	},
 	albums: [
 		{
+			id: "winter-snapshots",
+			name: "冬日随拍",
+			description: "圣诞灯、雨夜，还有冬天的几个日常片段。",
+			tags: ["日常", "冬日"],
+		},
+		{
 			id: "daily-snapshots",
 			name: "日常随拍",
 			description: "校园的云、路过的楼，还有一顿饭。",
