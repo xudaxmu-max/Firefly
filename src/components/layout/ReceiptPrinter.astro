@@ -2,6 +2,7 @@
 import Signature from "@/components/common/Signature.astro";
 import { url } from "@/utils/url-utils";
 import ReceiptBasket from "./ReceiptBasket.astro";
+import TopicDie from "./TopicDie.astro";
 import { journalReceipts } from "./ReceiptPrinter";
 
 const entries = journalReceipts();
@@ -46,7 +47,10 @@ const receipt = entries[0];
 		</button>
 	</div>
 	<span class="sr-only" role="status"></span>
-	<ReceiptBasket />
+	<div class="desk-tools">
+		<TopicDie />
+		<ReceiptBasket />
+	</div>
 </receipt-printer>
 
 <script>
@@ -81,6 +85,15 @@ const receipt = entries[0];
 			#303034 6px 9px, transparent 9px 11px, #303034 11px 12px, transparent 12px 13px,
 			#303034 13px 15px, transparent 15px 18px, #303034 18px 19px, transparent 19px 20px,
 			#303034 20px 21px, transparent 21px 24px, #303034 24px 28px, transparent 28px 29px);
+	}
+	.desk-tools {
+		grid-column: 3;
+		align-self: stretch;
+		display: flex;
+		flex-direction: column;
+		justify-content: space-between;
+		align-items: flex-start;
+		padding-top: 10px;
 	}
 	.printer {
 		grid-column: 2;

@@ -1,0 +1,284 @@
+---
+import batch from "@/data/topic-draw.json";
+---
+
+<topic-die data-topics={JSON.stringify(batch)} data-pagefind-ignore>
+	<button class="throw" type="button" title="掷骰子，抽一个选题" aria-label="掷骰子，抽一个选题" aria-controls="topic-slip" aria-expanded="false">
+		<canvas width="216" height="216" aria-hidden="true"></canvas>
+	</button>
+	<div class="slip" id="topic-slip" popover="manual" role="region" aria-label="抽到的选题" hidden>
+		<div class="ticket">
+			<div class="topline">
+				<strong>今日选题</strong><time></time>
+				<button type="button" class="close" title="收起" aria-label="收起选题">
+					<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" /></svg>
+				</button>
+			</div>
+			<div class="topic" aria-live="polite" aria-atomic="true"></div>
+			<footer>
+				<span class="number"></span>
+				<button type="button" class="copy">
+					<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M3.5 10.5h-.2A1.3 1.3 0 0 1 2 9.2V3.3A1.3 1.3 0 0 1 3.3 2h5.9a1.3 1.3 0 0 1 1.3 1.3v.2"/></svg>
+					<span>复制完整指令</span>
+				</button>
+			</footer>
+			<textarea class="manual" rows="4" aria-label="完整制作指令，已选中，按复制键复制" readonly hidden></textarea>
+		</div>
+	</div>
+</topic-die>
+
+<script>
+	import { drawDie } from "./draw-die";
+
+	class TopicDie extends HTMLElement {
+		private stop?: () => void;
+
+		connectedCallback() {
+			this.stop?.();
+			const control = new AbortController();
+			const { signal } = control;
+			const button = this.querySelector<HTMLButtonElement>(".throw")!;
+			const canvas = this.querySelector("canvas")!;
+			const slip = this.querySelector<HTMLElement>(".slip")!;
+			const question = slip.querySelector<HTMLElement>(".topic")!;
+			const copy = slip.querySelector<HTMLButtonElement>(".copy")!;
+			const copyLabel = copy.querySelector("span")!;
+			const number = slip.querySelector<HTMLElement>(".number")!;
+			const stamp = slip.querySelector("time")!;
+			const close = slip.querySelector<HTMLButtonElement>(".close")!;
+			const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+			const manual = slip.querySelector<HTMLTextAreaElement>(".manual")!;
+			const { date, items }: {date: string; items: {title: string; prompt: string}[]} = JSON.parse(this.dataset.topics!);
+			const prompts = new Map(items.map(({title, prompt}) => [title, prompt]));
+			const titles = [...prompts.keys()];
+			if (!titles.length) { this.hidden = true; return; }
+			const today = new Intl.DateTimeFormat("sv-SE", {timeZone:"Asia/Shanghai"});
+			stamp.dateTime = date;
+			stamp.textContent = date.replaceAll("-", ".");
+			let last = "", bag: string[] = [];
+			let yaw = -0.65, spin = 0;
+			const pitch = -0.48;
+			let frame = 0, labelTimer = 0;
+			const paint = () => drawDie(canvas, yaw, pitch, spin);
+			paint();
+
+			const hide = () => {
+				if (slip.hidden) return;
+				if (slip.hidePopover && slip.matches(":popover-open")) slip.hidePopover();
+				slip.hidden = true;
+				button.setAttribute("aria-expanded", "false");
+			};
+			const place = () => {
+				if (slip.hidden) return;
+				const box = button.getBoundingClientRect();
+				if (box.bottom < 0 || box.top > innerHeight) { hide(); return; }
+				const center = box.left + box.width / 2;
+				const w = slip.offsetWidth, h = slip.offsetHeight;
+				const left = Math.max(12, Math.min(center - w/2, document.documentElement.clientWidth - w - 12));
+				const above = box.top >= h + 14 || box.top > innerHeight - box.bottom;
+				const y = above ? box.top - h - 6 : box.bottom + 6;
+				slip.style.left = left + "px";
+				slip.style.top = Math.max(8, Math.min(innerHeight - h - 8, y)) + "px";
+				slip.style.setProperty("--pin", Math.max(19, Math.min(w - 19, center - left)) + "px");
+				slip.classList.toggle("below", !above);
+			};
+			const reveal = () => {
+				if (!bag.length) {
+					bag = [...titles];
+					for (let i = bag.length - 1; i > 0; i--) {
+						const j = Math.floor(Math.random() * (i + 1));
+						[bag[i], bag[j]] = [bag[j], bag[i]];
+					}
+					if (bag.length > 1 && bag[0] === last) [bag[0],bag[1]] = [bag[1],bag[0]];
+				}
+				last = bag.shift()!;
+				question.textContent = last;
+				slip.querySelector("strong")!.textContent = today.format(new Date()) === date ? "今日选题" : "本期选题";
+				number.textContent = String(titles.length - bag.length).padStart(2, "0") + " / " + titles.length;
+				clearTimeout(labelTimer);
+				copyLabel.textContent = "复制完整指令";
+				manual.hidden = true;
+				manual.value = "";
+				slip.hidden = false;
+				slip.showPopover?.();
+				place();
+				button.setAttribute("aria-expanded", "true");
+				if (!reduced.matches) slip.animate([
+					{ opacity: 0, transform: "scale(.78) rotate(2deg)" },
+					{ opacity: 1, transform: "scale(1.025) rotate(-.5deg)", offset: .72 },
+					{ opacity: 1, transform: "scale(1)" },
+				], { duration: 245, easing: "ease-out" });
+			};
+			const cancel = () => {
+				if (frame) { cancelAnimationFrame(frame); frame = 0; paint(); }
+				canvas.style.translate = "";
+				button.removeAttribute("aria-busy");
+				hide();
+			};
+			const roll = () => {
+				if (frame) return;
+				hide();
+				const from = yaw, fromSpin = spin;
+				const turn = (Math.random() < .5 ? 3 : 5) * Math.PI/2;
+				const twist = (1 + Math.floor(Math.random()*3)) * Math.PI/2;
+				yaw = (from + turn) % (2*Math.PI);
+				spin = (fromSpin + twist) % (2*Math.PI);
+				if (reduced.matches) { paint(); reveal(); return; }
+				button.setAttribute("aria-busy", "true");
+				const start = performance.now();
+				const tick = (now: number) => {
+					const t = Math.min(1, Math.max(0,(now - start)/580));
+					if (t === 1) {
+						frame = 0;
+						canvas.style.translate = "";
+						paint();
+						button.removeAttribute("aria-busy");
+						reveal();
+						return;
+					}
+					const f = 1 - (1-t)**2;
+					const bounce = t < .74 ? t/.74 : (t-.74)/.26;
+					const height = 4 * bounce * (1-bounce) * (t < .74 ? 24 : 4);
+					canvas.style.translate = "0 -" + height + "px";
+					drawDie(canvas, from + turn*f, pitch + Math.PI*2*f, fromSpin + twist*f, true);
+					frame = requestAnimationFrame(tick);
+				};
+				frame = requestAnimationFrame(tick);
+			};
+			button.addEventListener("click", roll, {signal});
+			close.addEventListener("click", () => { hide(); button.focus({preventScroll:true}); }, {signal});
+			copy.addEventListener("click", async () => {
+				const title = last;
+				const text = prompts.get(title);
+				if (!text) return;
+				clearTimeout(labelTimer);
+				try { await navigator.clipboard.writeText(text); }
+				catch {
+					if (last !== title || slip.hidden || signal.aborted) return;
+					copyLabel.textContent = "请手动复制";
+					manual.value = text;
+					manual.hidden = false;
+					place();
+					manual.focus({preventScroll:true});
+					manual.select();
+					return;
+				}
+				if (last !== title || slip.hidden || signal.aborted) return;
+				manual.hidden = true;
+				place();
+				copyLabel.textContent = "指令已复制";
+				labelTimer = window.setTimeout(() => { copyLabel.textContent = "复制完整指令"; }, 1600);
+			}, {signal});
+			document.addEventListener("pointerdown", e => { if (!this.contains(e.target as Node)) cancel(); }, {signal, capture:true});
+			document.addEventListener("keydown", e => {
+				if (e.key === "Escape" && (frame || !slip.hidden)) { cancel(); button.focus({preventScroll:true}); }
+			}, {signal});
+			window.addEventListener("resize", place, {signal});
+			window.addEventListener("scroll", place, {signal, passive:true});
+			this.stop = () => { control.abort(); clearTimeout(labelTimer); cancel(); };
+		}
+		disconnectedCallback() { this.stop?.(); }
+	}
+	if (!customElements.get("topic-die")) customElements.define("topic-die", TopicDie);
+</script>
+
+<style>
+	topic-die {
+		display: block;
+		margin-left: 12px;
+		color-scheme: light;
+	}
+	topic-die button {
+		appearance: none;
+		padding: 0;
+		background: none;
+		border: 0;
+		cursor: pointer;
+		color: inherit;
+		font: inherit;
+	}
+	topic-die button:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+	.throw {
+		display: grid;
+		place-items: center;
+		position: relative;
+		width: 66px;
+		height: 68px;
+		border-radius: 16px;
+		touch-action: manipulation;
+	}
+	.throw::before {
+		content: "";
+		position: absolute;
+		bottom: 1px;
+		width: 55px;
+		height: 12px;
+		border-radius: 50%;
+		background: radial-gradient(ellipse, #000a, #0000 70%);
+		filter: blur(2px);
+		transition: transform .2s, opacity .2s;
+	}
+	.throw canvas {
+		position: absolute;
+		width: 74px;
+		max-width: none;
+		height: 74px;
+		filter: drop-shadow(1px 5px 4px #0005);
+		transition: transform .22s;
+	}
+	@media (hover:hover) and (prefers-reduced-motion:no-preference) {
+		.throw:hover canvas {transform: translateY(-3px) rotate(-5deg)}
+		.throw:hover::before {opacity:.6;transform:scale(.84)}
+	}
+	.throw[aria-busy]::before {opacity:.42;transform:scale(.73)}
+	.slip[hidden] { display: none; }
+	.slip {
+		position: fixed;
+		z-index: 200;
+		inset: auto;
+		width: min(305px, calc(100vw - 24px));
+		max-width: none;
+		max-height: none;
+		margin: 0;
+		border: none;
+		padding: 0;
+		background: none;
+		color: #252429;
+		overflow: visible;
+		filter: drop-shadow(0 10px 14px #07080e40) drop-shadow(0 2px 2px #07080e26);
+		transform-origin: var(--pin) bottom;
+	}
+	.slip::after {
+		content: "";
+		position: absolute;
+		left: calc(var(--pin) - 8px);
+		bottom: -6px;
+		width: 16px;
+		height: 7px;
+		background: #eeeae2;
+		clip-path: polygon(0 0, 100% 0, 50% 100%);
+	}
+	.below {transform-origin: var(--pin) top}
+	.below::after {top:-5px;transform:rotate(180deg)}
+	.ticket {
+		background: var(--stock, #f5f2eb);
+		mask: conic-gradient(from 135deg at 50% 0, #000 90deg, transparent 0) top / 10px 5px repeat-x, linear-gradient(#000 0 0) bottom / 100% calc(100% - 4.75px) no-repeat;
+		padding: 15px 18px 9px;
+		max-height: calc(100dvh - 22px);
+		overflow: auto;
+		border-radius: 0 0 5px 5px;
+		font: 500 12px/1.5 ui-monospace, Menlo, monospace;
+	}
+	.topline, .ticket footer, .copy {display: flex;align-items: center;gap: 8px}
+	.topline { border-bottom: 1px dashed #77736b80; padding-bottom: 6px; }
+	.topline strong {font-size: 14px; letter-spacing: .08em}
+	.topline time, .number {color: #64615a;font-size: 12px;letter-spacing: .025em}
+	.close { margin-left: auto; margin-right: -6px; width: 28px; height: 28px; display: grid; place-items: center; border-radius: 50% }
+	.ticket svg { width: 16px; height: 16px; stroke: currentColor; stroke-width: 1.45; fill: none; stroke-linecap: round }
+	.topic { font: 650 17px/1.55 system-ui, "Microsoft YaHei", sans-serif; padding: 11px 0 7px; text-wrap: pretty; overflow-wrap: anywhere; user-select: text }
+	.ticket footer { justify-content: space-between; }
+	.ticket .copy {gap: 5px; min-height: 30px; padding: 0 5px; margin-right: -5px; border-radius: 5px; }
+	.close:hover, .copy:hover {background: #27231d0c}
+	.manual {width:100%; box-sizing:border-box; padding:8px; resize:none; border:1px dashed #77736b80; background:#fff9; color:inherit; font:inherit; user-select:text}
+	.manual[hidden] {display:none}
+</style>
