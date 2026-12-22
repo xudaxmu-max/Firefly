@@ -50,12 +50,13 @@ import batch from "@/data/topic-draw.json";
 			let last = "", bag: string[] = [];
 			let yaw = -0.65, spin = 0;
 			const pitch = -0.48;
-			let frame = 0, labelTimer = 0;
+			let frame = 0, labelTimer = 0, followFrame = 0;
 			const paint = () => drawDie(canvas, yaw, pitch, spin);
 			paint();
 
 			const hide = () => {
 				if (slip.hidden) return;
+				cancelAnimationFrame(followFrame);
 				if (slip.hidePopover && slip.matches(":popover-open")) slip.hidePopover();
 				slip.hidden = true;
 				button.setAttribute("aria-expanded", "false");
@@ -64,15 +65,36 @@ import batch from "@/data/topic-draw.json";
 				if (slip.hidden) return;
 				const box = button.getBoundingClientRect();
 				if (box.bottom < 0 || box.top > innerHeight) { hide(); return; }
-				const center = box.left + box.width / 2;
+				const centerX = box.left + box.width / 2, centerY = box.top + box.height / 2;
 				const w = slip.offsetWidth, h = slip.offsetHeight;
-				const left = Math.max(12, Math.min(center - w/2, document.documentElement.clientWidth - w - 12));
+				const maxLeft = document.documentElement.clientWidth - w - 12;
+				const room = maxLeft - box.right;
+				const right = room >= 16;
 				const above = box.top >= h + 14 || box.top > innerHeight - box.bottom;
-				const y = above ? box.top - h - 6 : box.bottom + 6;
+				const left = right ? box.right + Math.min(36, room) : Math.max(12, Math.min(centerX - w/2, maxLeft));
+				const y = right ? centerY - h/2 - 18 : above ? box.top - h - 6 : box.bottom + 6;
+				const top = Math.max(8, Math.min(innerHeight - h - 8, y));
+				const pin = right ? centerY - top : centerX - left;
+				slip.dataset.side = right ? "right" : above ? "above" : "below";
 				slip.style.left = left + "px";
-				slip.style.top = Math.max(8, Math.min(innerHeight - h - 8, y)) + "px";
-				slip.style.setProperty("--pin", Math.max(19, Math.min(w - 19, center - left)) + "px");
-				slip.classList.toggle("below", !above);
+				slip.style.top = top + "px";
+				slip.style.setProperty("--pin", Math.max(16, Math.min((right ? h : w) - 16, pin)) + "px");
+			};
+			// The homepage grid keeps moving briefly after a viewport resize.
+			const follow = () => {
+				let x = NaN, y = NaN, height = 0;
+				const update = () => {
+					if (slip.hidden) return;
+					const box = button.getBoundingClientRect();
+					if (x !== box.left || y !== box.top || height !== slip.offsetHeight) {
+						x = box.left;
+						y = box.top;
+						height = slip.offsetHeight;
+						place();
+					}
+					if (!slip.hidden) followFrame = requestAnimationFrame(update);
+				};
+				update();
 			};
 			const reveal = () => {
 				if (!bag.length) {
@@ -92,7 +114,7 @@ import batch from "@/data/topic-draw.json";
 				manual.value = "";
 				slip.hidden = false;
 				slip.showPopover?.();
-				place();
+				follow();
 				button.setAttribute("aria-expanded", "true");
 				if (!reduced.matches) slip.animate([
 					{ opacity: 0, transform: "scale(.78) rotate(2deg)" },
@@ -165,7 +187,6 @@ import batch from "@/data/topic-draw.json";
 				if (e.key === "Escape" && (frame || !slip.hidden)) { cancel(); button.focus({preventScroll:true}); }
 			}, {signal});
 			window.addEventListener("resize", place, {signal});
-			window.addEventListener("scroll", place, {signal, passive:true});
 			this.stop = () => { control.abort(); clearTimeout(labelTimer); cancel(); };
 		}
 		disconnectedCallback() { this.stop?.(); }
@@ -227,7 +248,7 @@ import batch from "@/data/topic-draw.json";
 		position: fixed;
 		z-index: 200;
 		inset: auto;
-		width: min(305px, calc(100vw - 24px));
+		width: min(190px, calc(100vw - 24px));
 		max-width: none;
 		max-height: none;
 		margin: 0;
@@ -249,31 +270,38 @@ import batch from "@/data/topic-draw.json";
 		background: #eeeae2;
 		clip-path: polygon(0 0, 100% 0, 50% 100%);
 	}
-	.below {transform-origin: var(--pin) top}
-	.below::after {top:-5px;transform:rotate(180deg)}
+	.slip[data-side="below"] {transform-origin: var(--pin) top}
+	.slip[data-side="below"]::after {top:-5px;transform:rotate(180deg)}
+	.slip[data-side="right"] {transform-origin: left var(--pin)}
+	.slip[data-side="right"]::after {
+		inset: calc(var(--pin) - 7px) auto auto -6px;
+		width: 7px;
+		height: 14px;
+		background: #eae7df;
+		clip-path: polygon(100% 0, 100% 100%, 0 50%);
+	}
 	.ticket {
 		background: var(--stock, #f5f2eb);
 		mask: conic-gradient(from 135deg at 50% 0, #000 90deg, transparent 0) top / 10px 5px repeat-x, linear-gradient(#000 0 0) bottom / 100% calc(100% - 4.75px) no-repeat;
-		padding: 15px 18px 9px;
+		padding: 11px 12px 7px;
 		max-height: calc(100dvh - 22px);
 		overflow: auto;
 		border-radius: 0 0 5px 5px;
 		font: 500 12px/1.5 ui-monospace, Menlo, monospace;
 	}
-	.topline {display: flex;align-items: center;gap: 8px}
-	.topline { border-bottom: 1px dashed #77736b80; padding-bottom: 6px; }
-	.topline strong {font-size: 14px; letter-spacing: .08em}
+	.topline {display: flex;align-items: center;gap: 6px; border-bottom: 1px dashed #77736b80; padding-bottom: 3px}
+	.topline strong {font-size: 13px; letter-spacing: .02em}
 	.feedback:empty, .feedback:not(:empty) + time {display:none}
-	.feedback {font: 550 12px/1.5 system-ui, sans-serif; color:#226546}
-	.topline time {color: #64615a;font-size: 12px;letter-spacing: .025em}
+	.feedback {font: 550 11px/1.5 system-ui, sans-serif; color:#226546}
+	.topline time {color: #64615a;font-size: 11px}
 	.close { margin-left: auto; margin-right: -6px; width: 28px; height: 28px; display: grid; place-items: center; border-radius: 50% }
 	.ticket svg { width: 16px; height: 16px; stroke: currentColor; stroke-width: 1.45; fill: none; stroke-linecap: round }
 	.ticket button.topic {
 		display: block;
 		width: 100%;
 		text-align: left;
-		font: 650 17px/1.55 system-ui, "Microsoft YaHei", sans-serif;
-		padding: 11px 0 8px;
+		font: 650 15px/1.5 system-ui, "Microsoft YaHei", sans-serif;
+		padding: 8px 0 6px;
 		text-wrap: pretty;
 		overflow-wrap: anywhere;
 		cursor: copy;
