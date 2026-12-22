@@ -26,7 +26,7 @@ const html = (date) => `<!doctype html>
 <meta name="robots" content="noindex, nofollow, noarchive"><meta name="referrer" content="no-referrer">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
 <title>${date} 工作日志 · ${brand.name}</title><link rel="icon" href="${brand.avatar}">
-<script src="/work-log/journal.js?v=reader3" defer></script><script src="/work-log/unlock.js?v=reader3" defer></script>
+<script src="/work-log/journal.js?v=reader3" defer></script><script src="/work-log/unlock.js?v=reader4" defer></script>
 <link rel="stylesheet" href="/work-log/article-reading.css?v=reader3"><link rel="stylesheet" href="/work-log/work-log.css?v=reader3"></head>
 <body><header class="journal-nav">
 <a class="brand" href="/" aria-label="${brand.name} 首页"><img src="${brand.avatar}" width="25" height="25" alt="">${brand.name}</a>
@@ -56,7 +56,7 @@ const html = (date) => `<!doctype html>
 				<h1 id="gate-title">这一天的工作手记</h1>
 				<p class="gate-description">输入访问密码，查看当天的完整记录。</p>
 				<label for="secret">访问密码</label>
-				<div class="unlock"><input id="secret" type="password" inputmode="numeric" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="6" placeholder="六位数字" aria-describedby="status"><button id="open" type="button">解锁日志</button></div>
+				<div class="unlock"><input id="secret" type="password" inputmode="${date === "2026-12-22" ? "text" : "numeric"}" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="${date === "2026-12-22" ? 32 : 6}" placeholder="${date === "2026-12-22" ? "访问密码" : "六位数字"}" aria-describedby="status"><button id="open" type="button">解锁日志</button></div>
 				<p id="status" class="status" role="status" aria-live="polite"></p>
 				<noscript><p>请启用 JavaScript 后解锁日志。日期链接也可以独立打开。</p></noscript>
 			</section>
