@@ -3,25 +3,20 @@ import batch from "@/data/topic-draw.json";
 ---
 
 <topic-die data-topics={JSON.stringify(batch)} data-pagefind-ignore>
-	<button class="throw" type="button" title="掷骰子，抽一个选题" aria-label="掷骰子，抽一个选题" aria-controls="topic-slip" aria-expanded="false">
+	<button class="throw" type="button" title="掷骰子，抽一个热点" aria-label="掷骰子，抽一个热点" aria-controls="topic-slip" aria-expanded="false">
 		<canvas width="216" height="216" aria-hidden="true"></canvas>
 	</button>
-	<div class="slip" id="topic-slip" popover="manual" role="region" aria-label="抽到的选题" hidden>
+	<div class="slip" id="topic-slip" popover="manual" role="region" aria-label="今日热点" hidden>
 		<div class="ticket">
 			<div class="topline">
-				<strong>今日选题</strong><time></time>
-				<button type="button" class="close" title="收起" aria-label="收起选题">
+				<strong>今日热点</strong>
+				<span class="feedback" role="status" aria-live="polite"></span>
+				<time></time>
+				<button type="button" class="close" title="收起" aria-label="收起热点">
 					<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" /></svg>
 				</button>
 			</div>
-			<div class="topic" aria-live="polite" aria-atomic="true"></div>
-			<footer>
-				<span class="number"></span>
-				<button type="button" class="copy">
-					<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M3.5 10.5h-.2A1.3 1.3 0 0 1 2 9.2V3.3A1.3 1.3 0 0 1 3.3 2h5.9a1.3 1.3 0 0 1 1.3 1.3v.2"/></svg>
-					<span>复制完整指令</span>
-				</button>
-			</footer>
+			<button class="topic" type="button" title="点击复制完整指令" aria-live="polite" aria-atomic="true"></button>
 			<textarea class="manual" rows="4" aria-label="完整制作指令，已选中，按复制键复制" readonly hidden></textarea>
 		</div>
 	</div>
@@ -40,10 +35,8 @@ import batch from "@/data/topic-draw.json";
 			const button = this.querySelector<HTMLButtonElement>(".throw")!;
 			const canvas = this.querySelector("canvas")!;
 			const slip = this.querySelector<HTMLElement>(".slip")!;
-			const question = slip.querySelector<HTMLElement>(".topic")!;
-			const copy = slip.querySelector<HTMLButtonElement>(".copy")!;
-			const copyLabel = copy.querySelector("span")!;
-			const number = slip.querySelector<HTMLElement>(".number")!;
+			const question = slip.querySelector<HTMLButtonElement>(".topic")!;
+			const feedback = slip.querySelector<HTMLElement>(".feedback")!;
 			const stamp = slip.querySelector("time")!;
 			const close = slip.querySelector<HTMLButtonElement>(".close")!;
 			const reduced = matchMedia("(prefers-reduced-motion: reduce)");
@@ -52,7 +45,6 @@ import batch from "@/data/topic-draw.json";
 			const prompts = new Map(items.map(({title, prompt}) => [title, prompt]));
 			const titles = [...prompts.keys()];
 			if (!titles.length) { this.hidden = true; return; }
-			const today = new Intl.DateTimeFormat("sv-SE", {timeZone:"Asia/Shanghai"});
 			stamp.dateTime = date;
 			stamp.textContent = date.replaceAll("-", ".");
 			let last = "", bag: string[] = [];
@@ -93,10 +85,9 @@ import batch from "@/data/topic-draw.json";
 				}
 				last = bag.shift()!;
 				question.textContent = last;
-				slip.querySelector("strong")!.textContent = today.format(new Date()) === date ? "今日选题" : "本期选题";
-				number.textContent = String(titles.length - bag.length).padStart(2, "0") + " / " + titles.length;
+				question.setAttribute("aria-label", last + "，点击复制完整指令");
 				clearTimeout(labelTimer);
-				copyLabel.textContent = "复制完整指令";
+				feedback.textContent = "";
 				manual.hidden = true;
 				manual.value = "";
 				slip.hidden = false;
@@ -147,7 +138,7 @@ import batch from "@/data/topic-draw.json";
 			};
 			button.addEventListener("click", roll, {signal});
 			close.addEventListener("click", () => { hide(); button.focus({preventScroll:true}); }, {signal});
-			copy.addEventListener("click", async () => {
+			question.addEventListener("click", async () => {
 				const title = last;
 				const text = prompts.get(title);
 				if (!text) return;
@@ -155,7 +146,7 @@ import batch from "@/data/topic-draw.json";
 				try { await navigator.clipboard.writeText(text); }
 				catch {
 					if (last !== title || slip.hidden || signal.aborted) return;
-					copyLabel.textContent = "请手动复制";
+					feedback.textContent = "请手动复制";
 					manual.value = text;
 					manual.hidden = false;
 					place();
@@ -166,8 +157,8 @@ import batch from "@/data/topic-draw.json";
 				if (last !== title || slip.hidden || signal.aborted) return;
 				manual.hidden = true;
 				place();
-				copyLabel.textContent = "指令已复制";
-				labelTimer = window.setTimeout(() => { copyLabel.textContent = "复制完整指令"; }, 1600);
+				feedback.textContent = "指令已复制";
+				labelTimer = window.setTimeout(() => { feedback.textContent = ""; }, 1600);
 			}, {signal});
 			document.addEventListener("pointerdown", e => { if (!this.contains(e.target as Node)) cancel(); }, {signal, capture:true});
 			document.addEventListener("keydown", e => {
@@ -269,16 +260,29 @@ import batch from "@/data/topic-draw.json";
 		border-radius: 0 0 5px 5px;
 		font: 500 12px/1.5 ui-monospace, Menlo, monospace;
 	}
-	.topline, .ticket footer, .copy {display: flex;align-items: center;gap: 8px}
+	.topline {display: flex;align-items: center;gap: 8px}
 	.topline { border-bottom: 1px dashed #77736b80; padding-bottom: 6px; }
 	.topline strong {font-size: 14px; letter-spacing: .08em}
-	.topline time, .number {color: #64615a;font-size: 12px;letter-spacing: .025em}
+	.feedback:empty, .feedback:not(:empty) + time {display:none}
+	.feedback {font: 550 12px/1.5 system-ui, sans-serif; color:#226546}
+	.topline time {color: #64615a;font-size: 12px;letter-spacing: .025em}
 	.close { margin-left: auto; margin-right: -6px; width: 28px; height: 28px; display: grid; place-items: center; border-radius: 50% }
 	.ticket svg { width: 16px; height: 16px; stroke: currentColor; stroke-width: 1.45; fill: none; stroke-linecap: round }
-	.topic { font: 650 17px/1.55 system-ui, "Microsoft YaHei", sans-serif; padding: 11px 0 7px; text-wrap: pretty; overflow-wrap: anywhere; user-select: text }
-	.ticket footer { justify-content: space-between; }
-	.ticket .copy {gap: 5px; min-height: 30px; padding: 0 5px; margin-right: -5px; border-radius: 5px; }
-	.close:hover, .copy:hover {background: #27231d0c}
+	.ticket button.topic {
+		display: block;
+		width: 100%;
+		text-align: left;
+		font: 650 17px/1.55 system-ui, "Microsoft YaHei", sans-serif;
+		padding: 11px 0 8px;
+		text-wrap: pretty;
+		overflow-wrap: anywhere;
+		cursor: copy;
+	}
+	.ticket button.topic:focus-visible {outline-offset:0}
+	@media (hover:hover) {
+		.ticket button.topic:hover {color:#235945}
+	}
+	.close:hover {background: #27231d0c}
 	.manual {width:100%; box-sizing:border-box; padding:8px; resize:none; border:1px dashed #77736b80; background:#fff9; color:inherit; font:inherit; user-select:text}
 	.manual[hidden] {display:none}
 </style>
