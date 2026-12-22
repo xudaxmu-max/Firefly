@@ -15,10 +15,6 @@ const viewerFigure = viewer.querySelector("figure");
 let generation = 0;
 
 function lock() {
-	const current = host.dataset.date === "2026-12-22";
-	input.maxLength = current ? 32 : 6;
-	input.inputMode = current ? "text" : "numeric";
-	input.placeholder = current ? "访问密码" : "六位数字";
 	generation++;
 	input.value = "";
 	input.disabled = false;
@@ -143,9 +139,8 @@ async function unlock() {
 		status.textContent = "请通过 HTTPS 或本机预览打开此页。";
 		return;
 	}
-	const current = host.dataset.date === "2026-12-22";
-	if (!(current ? /^[A-Za-z0-9_-]{32}$/ : /^[0-9]{6}$/).test(input.value)) {
-		status.textContent = current ? "请输入此日志的访问密码。" : "请输入六位数字。";
+	if (!/^[0-9]{6}$/.test(input.value)) {
+		status.textContent = "请输入六位数字。";
 		input.focus();
 		return;
 	}
