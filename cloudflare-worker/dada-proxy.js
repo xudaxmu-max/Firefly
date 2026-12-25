@@ -1,0 +1,1242 @@
+/**
+ * 哒哒（/dada/）零服务器 Cloudflare Workers 后端代理
+ *
+ * 功能：
+ * 1. 隐藏真实上游 API Key（UPSTREAM_API_KEY）与管理员密钥（ADMIN_SECRET）
+ * 2. CORS & Origin 白名单校验
+ * 3. 内存级单分钟防连刷限流（零 KV 写入消耗，保护免费版每日 1000 次写入额度）
+ * 4. 双轨计费：
+ *    - 公益免费模式：按 IP + 北京时间日期（UTC+8）限制每日对话次数
+ *    - 专属密钥模式：按人民币预算余额（CNY）精准扣费，支持流式 usage 统计与断流保守折算
+ * 5. 管理接口 /api/admin/keys：支持批量生成、查询、充值、启用/禁用密钥
+ */
+
+const DEFAULT_ALLOWED_ORIGINS = new Set([
+	"https://blog.87651818.xyz",
+	"https://nailong.top",
+	"https://xudaxmu-max.github.io",
+]);
+
+const DEFAULT_SYSTEM_PROMPT =
+	"你是「哒哒」，一个简洁、友好、聪明的 AI 助手，运行在个人博客中。请用清晰的中文回答用户问题，必要时使用 Markdown、代码块或 LaTeX 公式。";
+
+// 内置各开放模型每百万 token 单价（单位：人民币元），可通过 env.MODEL_PRICES_JSON 覆盖
+const DEFAULT_MODEL_PRICES_CNY = {
+	"gpt-5.4-nano": { input: 0.75, output: 3.0 },
+	"gpt-5.4-mini": { input: 2.2, output: 8.8 },
+	"gpt-5.4": { input: 14.5, output: 58.0 },
+	"gpt-5.5": { input: 18.0, output: 72.0 },
+	"gpt-6.2-sol": { input: 22.0, output: 88.0 },
+	"gpt-6.3-astra": { input: 22.0, output: 88.0 },
+	"gpt-image-2.6-sunburst": { input: 36.0, output: 290.0 },
+	"gpt-image-2.6-flare": { input: 18.0, output: 145.0 },
+	"gpt-image-2": { input: 36.0, output: 290.0 },
+	"deepseek-v4.1-flash": { input: 2.0, output: 8.0 },
+	local: { input: 1.0, output: 4.0 },
+	"deepseek-chat": { input: 2.0, output: 8.0 },
+	"deepseek-reasoner": { input: 4.0, output: 16.0 },
+	"gpt-4o-mini": { input: 1.1, output: 4.4 },
+	"gpt-4o": { input: 18.0, output: 72.0 },
+	"gpt-4.1-mini": { input: 2.9, output: 11.6 },
+	"gpt-4.1": { input: 14.5, output: 58.0 },
+	"qwen-turbo": { input: 0.3, output: 0.6 },
+	"qwen-plus": { input: 0.8, output: 2.0 },
+	"qwen-max": { input: 2.4, output: 9.6 },
+	"glm-4-flash": { input: 0.1, output: 0.1 },
+	"claude-3-5-haiku-latest": { input: 5.8, output: 29.0 },
+	"claude-3-7-sonnet-latest": { input: 21.8, output: 109.0 },
+	"gemini-2.5-flash": { input: 1.1, output: 4.4 },
+	"gemini-2.5-pro": { input: 9.1, output: 72.5 },
+	default: { input: 4.0, output: 12.0 },
+};
+
+const KEY_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
+const FREE_KEY_TTL_SECONDS = 172800; // 48 小时自动过期
+const RATE_WINDOW_MS = 60_000;
+const MAX_RATE_BUCKETS = 4096;
+
+// Isolate 级内存滑动窗口（严禁把分钟级限流写入 KV）
+const rateBuckets = new Map();
+
+function roundCny(val) {
+	return Math.round(val * 1_000_000) / 1_000_000;
+}
+
+function getClientIp(request) {
+	const cfIp = request.headers.get("CF-Connecting-IP");
+	if (cfIp && cfIp.trim()) return cfIp.trim();
+	const xff = request.headers.get("X-Forwarded-For");
+	if (xff && xff.trim()) return xff.split(",")[0].trim();
+	return "unknown";
+}
+
+function getBeijingDateString(date = new Date()) {
+	const utcMs = date.getTime() + date.getTimezoneOffset() * 60_000;
+	const beijing = new Date(utcMs + 8 * 3_600_000);
+	const y = beijing.getUTCFullYear();
+	const m = String(beijing.getUTCMonth() + 1).padStart(2, "0");
+	const d = String(beijing.getUTCDate()).padStart(2, "0");
+	return `${y}-${m}-${d}`;
+}
+
+function checkRateLimit(bucketKey, maxPerMin) {
+	const now = Date.now();
+	const cutoff = now - RATE_WINDOW_MS;
+	const limit = Math.max(1, Number(maxPerMin) || 10);
+
+	if (rateBuckets.size > MAX_RATE_BUCKETS) {
+		for (const [k, list] of rateBuckets) {
+			const recent = list.filter((ts) => ts > cutoff);
+			if (recent.length === 0) rateBuckets.delete(k);
+			else rateBuckets.set(k, recent);
+		}
+	}
+
+	const existing = rateBuckets.get(bucketKey) || [];
+	const recent = existing.filter((ts) => ts > cutoff);
+	if (recent.length >= limit) {
+		rateBuckets.set(bucketKey, recent);
+		const retryAfter = Math.max(
+			1,
+			Math.ceil((recent[0] + RATE_WINDOW_MS - now) / 1000),
+		);
+		return { ok: false, retryAfter };
+	}
+	recent.push(now);
+	rateBuckets.set(bucketKey, recent);
+	return { ok: true, retryAfter: 0 };
+}
+
+function parseIntEnv(val, fallback, min = 1, max = 1_000_000) {
+	const n = Number.parseInt(String(val ?? ""), 10);
+	if (!Number.isFinite(n)) return fallback;
+	return Math.max(min, Math.min(max, n));
+}
+
+function isOriginAllowed(origin, env) {
+	if (!origin) return false;
+	let parsed;
+	try {
+		parsed = new URL(origin);
+	} catch {
+		return false;
+	}
+	const normalized = parsed.origin;
+	if (DEFAULT_ALLOWED_ORIGINS.has(normalized)) return true;
+
+	// 放行本地调试地址
+	if (
+		(parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1") &&
+		(parsed.protocol === "http:" || parsed.protocol === "https:")
+	) {
+		return true;
+	}
+
+	// 支持通过环境变量追加允许的域名（逗号分隔）
+	const extras = String(env.EXTRA_ALLOWED_ORIGINS || "")
+		.split(",")
+		.map((s) => s.trim())
+		.filter(Boolean);
+	for (const item of extras) {
+		try {
+			if (new URL(item).origin === normalized) return true;
+		} catch {
+			// ignore invalid entry
+		}
+	}
+	return false;
+}
+
+function buildCorsHeaders(origin, allowed) {
+	const headers = {
+		Vary: "Origin",
+		"Access-Control-Allow-Methods": "GET, POST, PATCH, OPTIONS",
+		"Access-Control-Allow-Headers": "Content-Type, Authorization, X-Dada-Key",
+		"Access-Control-Max-Age": "86400",
+	};
+	if (origin && allowed) {
+		headers["Access-Control-Allow-Origin"] = origin;
+	}
+	return headers;
+}
+
+function jsonResponse(body, status, corsHeaders) {
+	return new Response(JSON.stringify(body), {
+		status,
+		headers: {
+			"Content-Type": "application/json; charset=utf-8",
+			"Cache-Control": "no-store",
+			...corsHeaders,
+		},
+	});
+}
+
+function parseAllowedModels(env) {
+	const raw = String(
+		env.ALLOWED_MODELS ||
+			"deepseek-v4.1-flash:DeepSeek V4.1 Flash (厦大),local:GLM (厦大),gpt-5.4-mini:GPT-5.4 mini,gpt-5.4-nano:GPT-5.4 nano,gpt-5.4:GPT-5.4,gpt-5.5:GPT-5.5,gpt-6.2-sol:GPT-6.2 Sol,gpt-6.3-astra:GPT-6.3 Astra,gpt-image-2.6-sunburst:GPT-Image 2.6 (生图),gpt-4.1-mini:GPT-4.1 mini",
+	);
+	const models = [];
+	const seen = new Set();
+	for (const part of raw.split(",")) {
+		const trimmed = part.trim();
+		if (!trimmed) continue;
+		const colonIdx = trimmed.indexOf(":");
+		const id = (colonIdx >= 0 ? trimmed.slice(0, colonIdx) : trimmed).trim();
+		const label = (
+			colonIdx >= 0 ? trimmed.slice(colonIdx + 1) : trimmed
+		).trim();
+		if (!id || seen.has(id)) continue;
+		seen.add(id);
+		models.push({ id, label: label || id });
+	}
+	if (models.length === 0) {
+		models.push({ id: "deepseek-chat", label: "DeepSeek V3" });
+	}
+	const defaultCandidate = String(env.DEFAULT_MODEL || "").trim();
+	const defaultModel = seen.has(defaultCandidate)
+		? defaultCandidate
+		: models[0].id;
+	return { models, defaultModel, modelSet: new Set(models.map((m) => m.id)) };
+}
+
+function getModelPrice(model, env) {
+	let overrides = {};
+	if (env.MODEL_PRICES_JSON) {
+		try {
+			const parsed = JSON.parse(env.MODEL_PRICES_JSON);
+			if (parsed && typeof parsed === "object") overrides = parsed;
+		} catch {
+			// ignore malformed override JSON
+		}
+	}
+	const merged = { ...DEFAULT_MODEL_PRICES_CNY, ...overrides };
+	const hit = merged[model] || merged.default || DEFAULT_MODEL_PRICES_CNY.default;
+	const input =
+		typeof hit.input === "number" && Number.isFinite(hit.input)
+			? hit.input
+			: typeof hit.input_per_1m_cny === "number"
+				? hit.input_per_1m_cny
+				: 4.0;
+	const output =
+		typeof hit.output === "number" && Number.isFinite(hit.output)
+			? hit.output
+			: typeof hit.output_per_1m_cny === "number"
+				? hit.output_per_1m_cny
+				: 12.0;
+	return { input: Math.max(0, input), output: Math.max(0, output) };
+}
+
+function estimateTokensFromText(text) {
+	if (!text) return 0;
+	let cjkCount = 0;
+	for (let i = 0; i < text.length; i++) {
+		if (text.charCodeAt(i) > 0x2e80) cjkCount++;
+	}
+	const otherCount = text.length - cjkCount;
+	return Math.max(1, Math.ceil(cjkCount * 0.75 + otherCount * 0.32));
+}
+
+function calculateCostCny(promptTokens, completionTokens, model, env) {
+	const price = getModelPrice(model, env);
+	const cost =
+		(Math.max(0, promptTokens) / 1_000_000) * price.input +
+		(Math.max(0, completionTokens) / 1_000_000) * price.output;
+	return roundCny(cost);
+}
+
+function normalizeUpstreamCompletionsUrl(baseUrl) {
+	const clean = String(baseUrl || "https://api.openai.com/v1")
+		.trim()
+		.replace(/\/+$/, "");
+	if (clean.endsWith("/chat/completions")) return clean;
+	if (clean.endsWith("/v1")) return `${clean}/chat/completions`;
+	return `${clean}/v1/chat/completions`;
+}
+
+function normalizeUpstreamImagesUrl(baseUrl) {
+	const clean = String(baseUrl || "https://api.openai.com/v1")
+		.trim()
+		.replace(/\/+$/, "");
+	if (clean.endsWith("/images/generations")) return clean;
+	if (clean.endsWith("/chat/completions")) {
+		return clean.replace(/\/chat\/completions$/, "/images/generations");
+	}
+	if (clean.endsWith("/v1")) return `${clean}/images/generations`;
+	return `${clean}/v1/images/generations`;
+}
+
+function normalizeAccessKey(raw) {
+	return String(raw || "")
+		.trim()
+		.toUpperCase();
+}
+
+function generateAccessKey() {
+	const bytes = new Uint8Array(8);
+	crypto.getRandomValues(bytes);
+	let part1 = "";
+	let part2 = "";
+	for (let i = 0; i < 4; i++) {
+		part1 += KEY_ALPHABET[bytes[i] % KEY_ALPHABET.length];
+		part2 += KEY_ALPHABET[bytes[i + 4] % KEY_ALPHABET.length];
+	}
+	return `DADA-${part1}-${part2}`;
+}
+
+function constantTimeEqual(a, b) {
+	const enc = new TextEncoder();
+	const ba = enc.encode(String(a || ""));
+	const bb = enc.encode(String(b || ""));
+	if (ba.length !== bb.length || ba.length === 0) return false;
+	let diff = 0;
+	for (let i = 0; i < ba.length; i++) {
+		diff |= ba[i] ^ bb[i];
+	}
+	return diff === 0;
+}
+
+function sanitizeKeyRecord(raw) {
+	if (!raw || typeof raw !== "object") return null;
+	const budget = Number(raw.budget_cny);
+	const used = Number(raw.used_cny);
+	return {
+		budget_cny: Number.isFinite(budget) ? roundCny(budget) : 0,
+		used_cny: Number.isFinite(used) ? roundCny(used) : 0,
+		enabled: raw.enabled !== false,
+		note: typeof raw.note === "string" ? raw.note : "",
+		created_at:
+			typeof raw.created_at === "string"
+				? raw.created_at
+				: new Date().toISOString(),
+		updated_at:
+			typeof raw.updated_at === "string"
+				? raw.updated_at
+				: new Date().toISOString(),
+	};
+}
+
+async function readKeyRecord(kv, key) {
+	if (!kv || !key) return null;
+	const raw = await kv.get(`key:${key}`, "json");
+	return sanitizeKeyRecord(raw);
+}
+
+async function handleBalance(request, env, corsHeaders) {
+	const ip = getClientIp(request);
+	const rate = checkRateLimit(`bal:${ip}`, 40);
+	if (!rate.ok) {
+		return jsonResponse(
+			{ ok: false, error: `查询过于频繁，请 ${rate.retryAfter} 秒后再试。` },
+			429,
+			corsHeaders,
+		);
+	}
+
+	const { models, defaultModel } = parseAllowedModels(env);
+	const rawKey = request.headers.get("X-Dada-Key");
+	const accessKey = normalizeAccessKey(rawKey);
+
+	if (!env.DADA_KV) {
+		return jsonResponse(
+			{
+				ok: false,
+				error: "后端尚未绑定 KV 命名空间 DADA_KV，请检查 Cloudflare 配置。",
+				models,
+				default_model: defaultModel,
+			},
+			500,
+			corsHeaders,
+		);
+	}
+
+	if (accessKey) {
+		const record = await readKeyRecord(env.DADA_KV, accessKey);
+		if (!record) {
+			return jsonResponse(
+				{
+					ok: false,
+					mode: "key",
+					valid: false,
+					error: "密钥不存在或输入有误，请核对后重试。",
+					models,
+					default_model: defaultModel,
+				},
+				404,
+				corsHeaders,
+			);
+		}
+		const remaining = roundCny(Math.max(0, record.budget_cny - record.used_cny));
+		if (!record.enabled) {
+			return jsonResponse(
+				{
+					ok: false,
+					mode: "key",
+					valid: false,
+					enabled: false,
+					budget_cny: record.budget_cny,
+					used_cny: record.used_cny,
+					remaining_cny: remaining,
+					error: "该密钥已被禁用，请联系站长。",
+					models,
+					default_model: defaultModel,
+				},
+				403,
+				corsHeaders,
+			);
+		}
+		return jsonResponse(
+			{
+				ok: true,
+				mode: "key",
+				valid: true,
+				enabled: true,
+				budget_cny: record.budget_cny,
+				used_cny: record.used_cny,
+				remaining_cny: remaining,
+				note: record.note,
+				models,
+				default_model: defaultModel,
+			},
+			200,
+			corsHeaders,
+		);
+	}
+
+	// 公益免费模式
+	const freeLimit = parseIntEnv(env.FREE_DAILY_LIMIT, 15, 0, 10_000);
+	const today = getBeijingDateString();
+	const freeKey = `free:${today}:${ip}`;
+	const usedRaw = await env.DADA_KV.get(freeKey);
+	const freeUsed = Math.max(0, Number.parseInt(usedRaw || "0", 10) || 0);
+	const freeRemaining = Math.max(0, freeLimit - freeUsed);
+
+	return jsonResponse(
+		{
+			ok: true,
+			mode: "free",
+			valid: true,
+			date: today,
+			free_limit: freeLimit,
+			free_used: freeUsed,
+			free_remaining: freeRemaining,
+			models,
+			default_model: defaultModel,
+		},
+		200,
+		corsHeaders,
+	);
+}
+
+async function settleFreeUsage(kv, freeKey, currentUsedHint) {
+	try {
+		const latestRaw = await kv.get(freeKey);
+		const latest = Math.max(
+			currentUsedHint,
+			Number.parseInt(latestRaw || "0", 10) || 0,
+		);
+		await kv.put(freeKey, String(latest + 1), {
+			expirationTtl: FREE_KEY_TTL_SECONDS,
+		});
+	} catch {
+		// 忽略异步记账异常，避免影响已返回响应
+	}
+}
+
+async function settleKeyUsage(kv, accessKey, costCny) {
+	if (!costCny || costCny <= 0) return;
+	try {
+		const latest = await readKeyRecord(kv, accessKey);
+		if (!latest) return;
+		const nextRecord = {
+			...latest,
+			used_cny: roundCny(latest.used_cny + costCny),
+			updated_at: new Date().toISOString(),
+		};
+		await kv.put(`key:${accessKey}`, JSON.stringify(nextRecord));
+	} catch {
+		// ignore async settle failure
+	}
+}
+
+async function handleChat(request, env, ctx, corsHeaders) {
+	if (!env.DADA_KV) {
+		return jsonResponse(
+			{ error: "后端尚未绑定 KV 命名空间 DADA_KV。" },
+			500,
+			corsHeaders,
+		);
+	}
+
+	const ip = getClientIp(request);
+	const rateLimitPerMin = parseIntEnv(env.RATE_LIMIT_PER_MIN, 10, 1, 300);
+	const rate = checkRateLimit(`chat:${ip}`, rateLimitPerMin);
+	if (!rate.ok) {
+		return jsonResponse(
+			{ error: `请求过于频繁，请 ${rate.retryAfter} 秒后再试。` },
+			429,
+			corsHeaders,
+		);
+	}
+
+	let body;
+	try {
+		body = await request.json();
+	} catch {
+		return jsonResponse({ error: "请求体不是有效的 JSON。" }, 400, corsHeaders);
+	}
+
+	const { defaultModel, modelSet } = parseAllowedModels(env);
+	const requestedModel = String(body?.model || defaultModel).trim();
+	if (!modelSet.has(requestedModel)) {
+		return jsonResponse(
+			{ error: `不支持的模型：${requestedModel}` },
+			400,
+			corsHeaders,
+		);
+	}
+
+	const xmuModelSet = new Set(
+		String(env.XMU_MODELS || "deepseek-v4.1-flash,local")
+			.split(",")
+			.map((s) => s.trim())
+			.filter(Boolean),
+	);
+	const isXmuRoute = xmuModelSet.has(requestedModel) && Boolean(env.XMU_BASE_URL);
+	const activeBaseUrl = isXmuRoute ? env.XMU_BASE_URL : env.UPSTREAM_BASE_URL;
+	const activeApiKey = isXmuRoute ? env.XMU_API_KEY : env.UPSTREAM_API_KEY;
+	if (!activeApiKey) {
+		return jsonResponse(
+			{
+				error: isXmuRoute
+					? "后端尚未配置 XMU_API_KEY。"
+					: "后端尚未配置 UPSTREAM_API_KEY。",
+			},
+			500,
+			corsHeaders,
+		);
+	}
+
+	const maxMessages = parseIntEnv(env.MAX_MESSAGES, 20, 1, 100);
+	const maxInputChars = parseIntEnv(env.MAX_INPUT_CHARS, 16000, 100, 200_000);
+	const maxTokensLimit = parseIntEnv(env.MAX_TOKENS, 2048, 64, 16_384);
+
+	if (!Array.isArray(body?.messages) || body.messages.length === 0) {
+		return jsonResponse({ error: "对话消息不能为空。" }, 400, corsHeaders);
+	}
+
+	// 只接受 user / assistant 角色，防止伪造 system 覆盖站长提示词
+	const cleanedMessages = [];
+	for (const msg of body.messages) {
+		if (!msg || typeof msg !== "object") continue;
+		const role = msg.role === "assistant" ? "assistant" : msg.role === "user" ? "user" : null;
+		if (!role) continue;
+		const content = typeof msg.content === "string" ? msg.content : "";
+		if (!content.trim()) continue;
+		cleanedMessages.push({ role, content });
+	}
+	if (cleanedMessages.length === 0) {
+		return jsonResponse({ error: "未检测到有效的对话内容。" }, 400, corsHeaders);
+	}
+
+	// 裁剪为最近 maxMessages 条，并校验总输入字符上限
+	const trimmedMessages = cleanedMessages.slice(-maxMessages);
+	const totalInputChars = trimmedMessages.reduce(
+		(sum, m) => sum + m.content.length,
+		0,
+	);
+	if (totalInputChars > maxInputChars) {
+		return jsonResponse(
+			{
+				error: `当前上下文过长（${totalInputChars} 字），已超出单次上限 ${maxInputChars} 字，请新建对话或精简内容后重试。`,
+			},
+			400,
+			corsHeaders,
+		);
+	}
+
+	const systemPrompt = String(env.SYSTEM_PROMPT || DEFAULT_SYSTEM_PROMPT).trim();
+	const upstreamMessages = systemPrompt
+		? [{ role: "system", content: systemPrompt }, ...trimmedMessages]
+		: trimmedMessages;
+
+	const inputCharsWithSystem = upstreamMessages.reduce(
+		(sum, m) => sum + m.content.length,
+		0,
+	);
+
+	// === 双轨鉴权与额度预检 ===
+	const accessKey = normalizeAccessKey(request.headers.get("X-Dada-Key"));
+	let billingMode = "free";
+	let freeKvKey = "";
+	let freeUsedHint = 0;
+
+	if (accessKey) {
+		billingMode = "key";
+		const record = await readKeyRecord(env.DADA_KV, accessKey);
+		if (!record) {
+			return jsonResponse(
+				{ error: "专属密钥不存在或已失效，请检查输入是否正确。" },
+				401,
+				corsHeaders,
+			);
+		}
+		if (!record.enabled) {
+			return jsonResponse(
+				{ error: "该密钥已被停用，请联系站长处理。" },
+				403,
+				corsHeaders,
+			);
+		}
+		const remaining = record.budget_cny - record.used_cny;
+		if (remaining <= 0) {
+			return jsonResponse(
+				{ error: "当前密钥余额已用完（¥0.00），请联系站长充值或清除密钥切回免费模式。" },
+				402,
+				corsHeaders,
+			);
+		}
+	} else {
+		const freeLimit = parseIntEnv(env.FREE_DAILY_LIMIT, 15, 0, 10_000);
+		const today = getBeijingDateString();
+		freeKvKey = `free:${today}:${ip}`;
+		const usedRaw = await env.DADA_KV.get(freeKvKey);
+		freeUsedHint = Math.max(0, Number.parseInt(usedRaw || "0", 10) || 0);
+		if (freeUsedHint >= freeLimit) {
+			return jsonResponse(
+				{
+					error: `今日公益免费次数（${freeLimit} 次）已用完，请北京时间明日 00:00 后再来，或点击左下角输入专属密钥继续使用。`,
+				},
+				429,
+				corsHeaders,
+			);
+		}
+	}
+
+	const reqMaxTokens = Number.parseInt(String(body.max_tokens ?? ""), 10);
+	const safeMaxTokens =
+		Number.isFinite(reqMaxTokens) && reqMaxTokens > 0
+			? Math.min(reqMaxTokens, maxTokensLimit)
+			: maxTokensLimit;
+
+	// === 文生图分支（gpt-image-*）===
+	if (/^gpt-image-/i.test(requestedModel)) {
+		const lastUserMsg = [...trimmedMessages]
+			.reverse()
+			.find((m) => m.role === "user");
+		const imagePrompt = (lastUserMsg?.content || "").trim().slice(0, 4000);
+		if (!imagePrompt) {
+			return jsonResponse(
+				{ error: "请输入图片描述提示词。" },
+				400,
+				corsHeaders,
+			);
+		}
+		const imagesUrl = normalizeUpstreamImagesUrl(env.UPSTREAM_BASE_URL);
+		const encoder = new TextEncoder();
+		const sseHeaders = {
+			"Content-Type": "text/event-stream; charset=utf-8",
+			"Cache-Control": "no-cache, no-transform",
+			Connection: "keep-alive",
+			"X-Accel-Buffering": "no",
+			...corsHeaders,
+		};
+
+		const imgStream = new ReadableStream({
+			async start(controller) {
+				const send = (obj) => {
+					controller.enqueue(encoder.encode(`data: ${JSON.stringify(obj)}\n\n`));
+				};
+				try {
+					send({
+						choices: [
+							{
+								delta: {
+									reasoning_content: "正在绘制 1024×1024 图像，预计需要 6~15 秒…",
+								},
+							},
+						],
+					});
+
+					const imgRes = await fetch(imagesUrl, {
+						method: "POST",
+						headers: {
+							"Content-Type": "application/json",
+							Authorization: `Bearer ${activeApiKey}`,
+						},
+						body: JSON.stringify({
+							model: requestedModel,
+							prompt: imagePrompt,
+							n: 1,
+							size: "1024x1024",
+							quality: "medium",
+							output_format: "webp",
+							output_compression: 85,
+						}),
+					});
+
+					if (!imgRes.ok) {
+						let errMsg = `HTTP ${imgRes.status}`;
+						try {
+							const ej = await imgRes.json();
+							if (typeof ej?.error?.message === "string") {
+								errMsg = ej.error.message;
+							}
+						} catch {
+							// keep default
+						}
+						send({ error: { message: `生图失败：${errMsg}` } });
+						controller.close();
+						return;
+					}
+
+					const imgJson = await imgRes.json();
+					const b64 = imgJson?.data?.[0]?.b64_json;
+					const fmt = imgJson?.output_format || "webp";
+					if (!b64) {
+						send({ error: { message: "生图失败：上游未返回图片数据。" } });
+						controller.close();
+						return;
+					}
+
+					if (billingMode === "free") {
+						ctx.waitUntil(
+							settleFreeUsage(env.DADA_KV, freeKvKey, freeUsedHint),
+						);
+					} else {
+						const inTok =
+							typeof imgJson?.usage?.input_tokens === "number"
+								? imgJson.usage.input_tokens
+								: estimateTokensFromText(imagePrompt);
+						const outTok =
+							typeof imgJson?.usage?.output_tokens === "number"
+								? imgJson.usage.output_tokens
+								: 1500;
+						const costCny = calculateCostCny(
+							inTok,
+							outTok,
+							requestedModel,
+							env,
+						);
+						ctx.waitUntil(settleKeyUsage(env.DADA_KV, accessKey, costCny));
+					}
+
+					send({
+						images: [`data:image/${fmt};base64,${b64}`],
+						choices: [
+							{
+								delta: {
+									content: "已为你生成图像（点击图片可放大预览或下载原图）：",
+								},
+							},
+						],
+					});
+					controller.enqueue(encoder.encode("data: [DONE]\n\n"));
+					controller.close();
+				} catch (err) {
+					send({
+						error: {
+							message: `生图请求异常：${err instanceof Error ? err.message : "网络错误"}`,
+						},
+					});
+					controller.close();
+				}
+			},
+		});
+
+		return new Response(imgStream, { status: 200, headers: sseHeaders });
+	}
+
+	const upstreamUrl = normalizeUpstreamCompletionsUrl(activeBaseUrl);
+	const useMaxCompletionTokens =
+		!isXmuRoute &&
+		(upstreamUrl.includes("api.openai.com") ||
+			/^(gpt-5|gpt-6|o1|o3|o4)/i.test(requestedModel));
+	const basePayload = {
+		model: requestedModel,
+		messages: upstreamMessages,
+		...(useMaxCompletionTokens
+			? { max_completion_tokens: safeMaxTokens }
+			: { max_tokens: safeMaxTokens }),
+		stream: true,
+	};
+	if (
+		typeof body.temperature === "number" &&
+		Number.isFinite(body.temperature) &&
+		body.temperature >= 0 &&
+		body.temperature <= 2
+	) {
+		basePayload.temperature = body.temperature;
+	}
+
+	const doUpstreamFetch = (includeUsage, payloadOverride = basePayload) => {
+		const payload = includeUsage
+			? { ...payloadOverride, stream_options: { include_usage: true } }
+			: payloadOverride;
+		return fetch(upstreamUrl, {
+			method: "POST",
+			headers: {
+				"Content-Type": "application/json",
+				Authorization: `Bearer ${activeApiKey}`,
+			},
+			body: JSON.stringify(payload),
+		});
+	};
+
+	let upstreamRes;
+	try {
+		upstreamRes = await doUpstreamFetch(true);
+		// 部分 OpenAI 兼容中转不支持 stream_options，或新模型要求 max_completion_tokens，自动降级重试一次
+		if (upstreamRes.status === 400) {
+			const cloneText = await upstreamRes.clone().text();
+			let nextPayload = basePayload;
+			let includeUsage = true;
+			let shouldRetry = false;
+			if (/stream_options|include_usage/i.test(cloneText)) {
+				includeUsage = false;
+				shouldRetry = true;
+			}
+			if (/max_completion_tokens/i.test(cloneText) && "max_tokens" in nextPayload) {
+				const { max_tokens, ...rest } = nextPayload;
+				nextPayload = { ...rest, max_completion_tokens: max_tokens };
+				shouldRetry = true;
+			}
+			if (shouldRetry) {
+				upstreamRes = await doUpstreamFetch(includeUsage, nextPayload);
+			}
+		}
+	} catch {
+		return jsonResponse(
+			{
+				error: isXmuRoute
+					? "厦大校内节点当前离线（站长校内电脑未开机或未连校园网），请在输入框下方切换为 GPT-5.4 mini 等云端模型继续对话。"
+					: "无法连接上游 AI 服务，请稍后重试。",
+			},
+			502,
+			corsHeaders,
+		);
+	}
+
+	if (!upstreamRes.ok || !upstreamRes.body) {
+		if (
+			isXmuRoute &&
+			(upstreamRes.status === 502 ||
+				upstreamRes.status === 503 ||
+				upstreamRes.status === 504 ||
+				(upstreamRes.status >= 521 && upstreamRes.status <= 530))
+		) {
+			return jsonResponse(
+				{
+					error:
+						"厦大校内节点当前离线（站长校内电脑未开机或未连校园网），请在输入框下方切换为 GPT-5.4 mini 等云端模型继续对话。",
+				},
+				503,
+				corsHeaders,
+			);
+		}
+		let errText = `上游服务返回异常（HTTP ${upstreamRes.status}）`;
+		try {
+			const errJson = await upstreamRes.json();
+			const rawMsg =
+				typeof errJson?.error === "string"
+					? errJson.error
+					: typeof errJson?.error?.message === "string"
+						? errJson.error.message
+						: "";
+			if (rawMsg) errText = `上游服务错误：${rawMsg}`;
+		} catch {
+			// keep default
+		}
+		return jsonResponse({ error: errText }, upstreamRes.status >= 400 ? upstreamRes.status : 502, corsHeaders);
+	}
+
+	// === SSE 透传 + 精准 usage 统计 + 断流防逃单 ===
+	const decoder = new TextDecoder("utf-8");
+	let sseBuffer = "";
+	let outputChars = 0;
+	let usagePromptTokens = null;
+	let usageCompletionTokens = null;
+	let settled = false;
+
+	const parseSseLine = (rawLine) => {
+		const line = rawLine.trim();
+		if (!line.startsWith("data:")) return;
+		const dataStr = line.slice(5).trim();
+		if (!dataStr || dataStr === "[DONE]") return;
+		try {
+			const parsed = JSON.parse(dataStr);
+			if (parsed?.usage && typeof parsed.usage === "object") {
+				if (typeof parsed.usage.prompt_tokens === "number") {
+					usagePromptTokens = parsed.usage.prompt_tokens;
+				}
+				if (typeof parsed.usage.completion_tokens === "number") {
+					usageCompletionTokens = parsed.usage.completion_tokens;
+				}
+			}
+			const delta = parsed?.choices?.[0]?.delta;
+			if (delta) {
+				if (typeof delta.content === "string") outputChars += delta.content.length;
+				if (typeof delta.reasoning_content === "string") {
+					outputChars += delta.reasoning_content.length;
+				}
+			}
+		} catch {
+			// ignore partial / non-JSON frame
+		}
+	};
+
+	const settleBilling = () => {
+		if (settled) return;
+		settled = true;
+
+		if (billingMode === "free") {
+			if (outputChars > 0 || (usageCompletionTokens ?? 0) > 0) {
+				ctx.waitUntil(settleFreeUsage(env.DADA_KV, freeKvKey, freeUsedHint));
+			}
+			return;
+		}
+
+		// 专属密钥模式：优先采用上游真实 usage，否则按字符保守折算
+		const promptTokens =
+			usagePromptTokens !== null
+				? usagePromptTokens
+				: estimateTokensFromText("a".repeat(inputCharsWithSystem));
+		const completionTokens =
+			usageCompletionTokens !== null
+				? usageCompletionTokens
+				: outputChars > 0
+					? estimateTokensFromText("字".repeat(outputChars))
+					: 0;
+
+		const costCny = calculateCostCny(
+			promptTokens,
+			completionTokens,
+			requestedModel,
+			env,
+		);
+		ctx.waitUntil(settleKeyUsage(env.DADA_KV, accessKey, costCny));
+	};
+
+	const reader = upstreamRes.body.getReader();
+	const stream = new ReadableStream({
+		async pull(controller) {
+			try {
+				const { done, value } = await reader.read();
+				if (done) {
+					sseBuffer += decoder.decode();
+					if (sseBuffer.trim()) {
+						for (const line of sseBuffer.split(/\r?\n/)) {
+							parseSseLine(line);
+						}
+					}
+					settleBilling();
+					controller.close();
+					return;
+				}
+				if (value) {
+					sseBuffer += decoder.decode(value, { stream: true });
+					const lines = sseBuffer.split(/\r?\n/);
+					sseBuffer = lines.pop() ?? "";
+					for (const line of lines) {
+						parseSseLine(line);
+					}
+					controller.enqueue(value);
+				}
+			} catch (err) {
+				settleBilling();
+				controller.error(err);
+			}
+		},
+		async cancel(reason) {
+			// 客户端点击「停止生成」或关闭标签页时仍结算已消耗额度
+			settleBilling();
+			try {
+				await reader.cancel(reason);
+			} catch {
+				// ignore cancel error
+			}
+		},
+	});
+
+	return new Response(stream, {
+		status: 200,
+		headers: {
+			"Content-Type": "text/event-stream; charset=utf-8",
+			"Cache-Control": "no-cache, no-transform",
+			Connection: "keep-alive",
+			"X-Accel-Buffering": "no",
+			...corsHeaders,
+		},
+	});
+}
+
+async function handleAdminKeys(request, env, url, corsHeaders) {
+	if (!env.ADMIN_SECRET) {
+		return jsonResponse(
+			{ ok: false, error: "后端尚未配置 ADMIN_SECRET。" },
+			500,
+			corsHeaders,
+		);
+	}
+	if (!env.DADA_KV) {
+		return jsonResponse(
+			{ ok: false, error: "后端尚未绑定 KV 命名空间 DADA_KV。" },
+			500,
+			corsHeaders,
+		);
+	}
+
+	const authHeader = request.headers.get("Authorization") || "";
+	const token = authHeader.startsWith("Bearer ")
+		? authHeader.slice(7).trim()
+		: "";
+	if (!constantTimeEqual(token, env.ADMIN_SECRET)) {
+		return jsonResponse({ ok: false, error: "未授权访问。" }, 401, corsHeaders);
+	}
+
+	// GET：查询单个密钥详情，或列出全部密钥
+	if (request.method === "GET") {
+		const singleKey = normalizeAccessKey(url.searchParams.get("key"));
+		if (singleKey) {
+			const record = await readKeyRecord(env.DADA_KV, singleKey);
+			if (!record) {
+				return jsonResponse(
+					{ ok: false, error: `密钥 ${singleKey} 不存在。` },
+					404,
+					corsHeaders,
+				);
+			}
+			return jsonResponse(
+				{
+					ok: true,
+					key: singleKey,
+					...record,
+					remaining_cny: roundCny(Math.max(0, record.budget_cny - record.used_cny)),
+				},
+				200,
+				corsHeaders,
+			);
+		}
+
+		const listRes = await env.DADA_KV.list({ prefix: "key:" });
+		const items = [];
+		for (const item of listRes.keys) {
+			const k = item.name.slice(4);
+			const record = await readKeyRecord(env.DADA_KV, k);
+			if (record) {
+				items.push({
+					key: k,
+					...record,
+					remaining_cny: roundCny(
+						Math.max(0, record.budget_cny - record.used_cny),
+					),
+				});
+			}
+		}
+		items.sort((a, b) => b.created_at.localeCompare(a.created_at));
+		return jsonResponse(
+			{ ok: true, count: items.length, keys: items },
+			200,
+			corsHeaders,
+		);
+	}
+
+	// POST：生成 1 个或批量生成指定金额的新密钥
+	if (request.method === "POST") {
+		let body = {};
+		try {
+			body = await request.json();
+		} catch {
+			return jsonResponse({ ok: false, error: "请求体不是有效 JSON。" }, 400, corsHeaders);
+		}
+
+		const budgetCny = Number(body.budget_cny);
+		if (!Number.isFinite(budgetCny) || budgetCny <= 0 || budgetCny > 10_000) {
+			return jsonResponse(
+				{ ok: false, error: "budget_cny 必须是大于 0 且不超过 10000 的数字。" },
+				400,
+				corsHeaders,
+			);
+		}
+		const count = parseIntEnv(body.count, 1, 1, 50);
+		const note = typeof body.note === "string" ? body.note.trim().slice(0, 120) : "";
+		const customKey =
+			count === 1 && typeof body.key === "string" && body.key.trim()
+				? normalizeAccessKey(body.key)
+				: "";
+
+		const created = [];
+		const nowIso = new Date().toISOString();
+
+		for (let i = 0; i < count; i++) {
+			let key = customKey || generateAccessKey();
+			// 确保不覆盖已有密钥
+			if (!customKey) {
+				for (let attempt = 0; attempt < 5; attempt++) {
+					const existing = await env.DADA_KV.get(`key:${key}`);
+					if (!existing) break;
+					key = generateAccessKey();
+				}
+			} else {
+				const existing = await env.DADA_KV.get(`key:${key}`);
+				if (existing) {
+					return jsonResponse(
+						{ ok: false, error: `密钥 ${key} 已存在。` },
+						409,
+						corsHeaders,
+					);
+				}
+			}
+
+			const record = {
+				budget_cny: roundCny(budgetCny),
+				used_cny: 0,
+				enabled: true,
+				note,
+				created_at: nowIso,
+				updated_at: nowIso,
+			};
+			await env.DADA_KV.put(`key:${key}`, JSON.stringify(record));
+			created.push({
+				key,
+				...record,
+				remaining_cny: record.budget_cny,
+			});
+		}
+
+		return jsonResponse(
+			{
+				ok: true,
+				created,
+			},
+			201,
+			corsHeaders,
+		);
+	}
+
+	// PATCH：充值 / 修改预算 / 启用或禁用密钥
+	if (request.method === "PATCH") {
+		let body = {};
+		try {
+			body = await request.json();
+		} catch {
+			return jsonResponse({ ok: false, error: "请求体不是有效 JSON。" }, 400, corsHeaders);
+		}
+		const targetKey = normalizeAccessKey(body.key);
+		if (!targetKey) {
+			return jsonResponse({ ok: false, error: "缺少 key 字段。" }, 400, corsHeaders);
+		}
+		const existing = await readKeyRecord(env.DADA_KV, targetKey);
+		if (!existing) {
+			return jsonResponse(
+				{ ok: false, error: `密钥 ${targetKey} 不存在。` },
+				404,
+				corsHeaders,
+			);
+		}
+
+		let nextBudget = existing.budget_cny;
+		if (
+			typeof body.add_budget_cny === "number" &&
+			Number.isFinite(body.add_budget_cny)
+		) {
+			nextBudget = Math.max(0, roundCny(nextBudget + body.add_budget_cny));
+		}
+		if (
+			typeof body.budget_cny === "number" &&
+			Number.isFinite(body.budget_cny) &&
+			body.budget_cny >= 0
+		) {
+			nextBudget = roundCny(body.budget_cny);
+		}
+
+		const nextRecord = {
+			...existing,
+			budget_cny: nextBudget,
+			enabled:
+				typeof body.enabled === "boolean" ? body.enabled : existing.enabled,
+			note:
+				typeof body.note === "string"
+					? body.note.trim().slice(0, 120)
+					: existing.note,
+			updated_at: new Date().toISOString(),
+		};
+		await env.DADA_KV.put(`key:${targetKey}`, JSON.stringify(nextRecord));
+
+		return jsonResponse(
+			{
+				ok: true,
+				key: targetKey,
+				...nextRecord,
+				remaining_cny: roundCny(
+					Math.max(0, nextRecord.budget_cny - nextRecord.used_cny),
+				),
+			},
+			200,
+			corsHeaders,
+		);
+	}
+
+	return jsonResponse({ ok: false, error: "不支持的请求方法。" }, 405, corsHeaders);
+}
+
+export default {
+	async fetch(request, env, ctx) {
+		const url = new URL(request.url);
+		const origin = request.headers.get("Origin") || "";
+		const originAllowed = isOriginAllowed(origin, env);
+		const corsHeaders = buildCorsHeaders(origin, originAllowed);
+
+		// 处理 CORS 预检请求
+		if (request.method === "OPTIONS") {
+			return new Response(null, {
+				status: origin && !originAllowed ? 403 : 204,
+				headers: corsHeaders,
+			});
+		}
+
+		// 健康检查
+		if (url.pathname === "/" || url.pathname === "/api/health") {
+			return jsonResponse(
+				{ ok: true, service: "dada-proxy" },
+				200,
+				corsHeaders,
+			);
+		}
+
+		// 管理接口（允许无 Origin 的 curl 请求，通过 ADMIN_SECRET 鉴权）
+		if (url.pathname === "/api/admin/keys") {
+			if (origin && !originAllowed) {
+				return jsonResponse(
+					{ ok: false, error: "不允许的请求来源。" },
+					403,
+					corsHeaders,
+				);
+			}
+			return handleAdminKeys(request, env, url, corsHeaders);
+		}
+
+		// 对话与额度接口强制校验来源
+		if (origin && !originAllowed) {
+			return jsonResponse(
+				{ ok: false, error: "当前站点不在允许访问的白名单中。" },
+				403,
+				corsHeaders,
+			);
+		}
+
+		if (url.pathname === "/api/balance" && request.method === "GET") {
+			return handleBalance(request, env, corsHeaders);
+		}
+
+		if (url.pathname === "/api/chat" && request.method === "POST") {
+			return handleChat(request, env, ctx, corsHeaders);
+		}
+
+		return jsonResponse(
+			{ ok: false, error: "接口不存在。" },
+			404,
+			corsHeaders,
+		);
+	},
+};

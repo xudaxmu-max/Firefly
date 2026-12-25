@@ -1,0 +1,42 @@
+name = "dada-proxy"
+main = "dada-proxy.js"
+compatibility_date = "2026-01-01"
+
+# 在 Cloudflare 创建 KV 命名空间（名称建议：DADA_KV）后，将下方 id 替换为真实的 Namespace ID
+[[kv_namespaces]]
+binding = "DADA_KV"
+id = "ebf24da5a3424a38a0cad8040b8895ac"
+
+[vars]
+# 主上游：OpenAI 官方 API（24 小时云端直连）
+UPSTREAM_BASE_URL = "https://api.openai.com/v1"
+
+# 第二上游：厦大校园 API（通过本机 Cloudflare Tunnel 安全穿透，校内电脑开机时可用）
+XMU_BASE_URL = "https://dada-xmu.87651818.xyz/v1"
+XMU_MODELS = "deepseek-v4.1-flash,local"
+
+# 允许前端选择的模型白名单，格式：模型ID:展示名称，多个用英文逗号分隔
+ALLOWED_MODELS = "deepseek-v4.1-flash:DeepSeek V4.1 Flash (厦大),local:GLM (厦大),gpt-5.4-mini:GPT-5.4 mini,gpt-5.4-nano:GPT-5.4 nano,gpt-5.4:GPT-5.4,gpt-5.5:GPT-5.5,gpt-6.2-sol:GPT-6.2 Sol,gpt-6.3-astra:GPT-6.3 Astra,gpt-image-2.6-sunburst:GPT-Image 2.6 (生图),gpt-4.1-mini:GPT-4.1 mini"
+DEFAULT_MODEL = "deepseek-v4.1-flash"
+
+# 安全与成本上限（推理模型思考 token 计入 max_completion_tokens，设为 4096）
+MAX_TOKENS = "4096"
+MAX_INPUT_CHARS = "16000"
+MAX_MESSAGES = "20"
+
+# 公益免费模式额度与防刷限流（分钟级限流走内存态，不消耗 KV 每日写入额度）
+FREE_DAILY_LIMIT = "15"
+RATE_LIMIT_PER_MIN = "10"
+
+# 「哒哒」默认人设系统提示词（后端统一注入）
+SYSTEM_PROMPT = "你是「哒哒」，一个简洁、友好、聪明的 AI 助手，运行在个人博客中。请用清晰的中文回答用户问题，必要时使用 Markdown、代码块或 LaTeX 公式。"
+
+# 可选：自定义追加允许跨域的站点（逗号分隔）
+# EXTRA_ALLOWED_ORIGINS = "https://blog.87651818.xyz"
+
+# 可选：覆盖内置模型每百万 token 人民币单价（JSON 字符串）
+# MODEL_PRICES_JSON = '{"deepseek-chat":{"input":2,"output":8},"deepseek-reasoner":{"input":4,"output":16}}'
+
+# 注意：敏感密钥请勿明文写在这里！请使用 wrangler secret put 或 Cloudflare 后台 Secret 添加：
+# - UPSTREAM_API_KEY
+# - ADMIN_SECRET

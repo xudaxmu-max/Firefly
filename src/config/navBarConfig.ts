@@ -21,6 +21,11 @@ const getDynamicNavBarConfig = (): NavBarConfig => {
 			icon: "nav-lab",
 		},
 		{ ...LinkPresets.Anime, name: "番剧" },
+		{
+			name: "哒哒",
+			url: "/dada/",
+			icon: "nav-dada",
+		},
 	];
 
 	return { links } as NavBarConfig;

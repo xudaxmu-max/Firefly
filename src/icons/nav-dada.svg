@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <title>哒哒</title>
+  <path fill="currentColor" fill-opacity=".14" d="M5.5 4.2h13A2.8 2.8 0 0 1 21.3 7v7.6a2.8 2.8 0 0 1-2.8 2.8h-6.9l-4.2 3.1a.6.6 0 0 1-1-.48v-2.62h-.9A2.8 2.8 0 0 1 2.7 14.6V7a2.8 2.8 0 0 1 2.8-2.8Z"/>
+  <path d="M12 7.4l.75 2.05L14.8 10.2l-2.05.75L12 13l-.75-2.05L9.2 10.2l2.05-.75Z" fill="currentColor" stroke="none"/>
+  <circle cx="8.3" cy="12.6" r=".85" fill="currentColor" stroke="none"/>
+  <circle cx="15.7" cy="8.1" r=".8" fill="currentColor" stroke="none"/>
+</svg>

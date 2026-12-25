@@ -1,0 +1,204 @@
+import { STORAGE_KEYS } from "./config";
+import type { DadaSession } from "./types";
+
+function hasStorage(): boolean {
+	try {
+		return typeof window !== "undefined" && !!window.localStorage;
+	} catch {
+		return false;
+	}
+}
+
+export function createId(prefix = "dada"): string {
+	if (
+		typeof crypto !== "undefined" &&
+		typeof crypto.randomUUID === "function"
+	) {
+		return `${prefix}_${crypto.randomUUID()}`;
+	}
+	return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+}
+
+export function sortSessions(sessions: DadaSession[]): DadaSession[] {
+	return [...sessions].sort((a, b) => b.updatedAt - a.updatedAt);
+}
+
+export function createEmptySession(model?: string): DadaSession {
+	const now = Date.now();
+	return {
+		id: createId("chat"),
+		title: "新对话",
+		messages: [],
+		model,
+		createdAt: now,
+		updatedAt: now,
+	};
+}
+
+export function generateTitleFromPrompt(text: string): string {
+	const firstLine = text
+		.replace(/\r\n/g, "\n")
+		.split("\n")
+		.map((line) => line.trim())
+		.find((line) => line.length > 0);
+	if (!firstLine) return "新对话";
+	const cleaned = firstLine.replace(/^[#*`>\-\s]+/, "").trim() || firstLine;
+	return cleaned.length > 20 ? `${cleaned.slice(0, 20)}…` : cleaned;
+}
+
+export function loadSessions(): DadaSession[] {
+	if (!hasStorage()) return [];
+	try {
+		const raw = window.localStorage.getItem(STORAGE_KEYS.sessions);
+		if (!raw) return [];
+		const parsed = JSON.parse(raw);
+		if (!Array.isArray(parsed)) return [];
+		const valid: DadaSession[] = parsed
+			.filter(
+				(item): item is DadaSession =>
+					!!item &&
+					typeof item === "object" &&
+					typeof item.id === "string" &&
+					typeof item.title === "string" &&
+					Array.isArray(item.messages),
+			)
+			.map((item) => ({
+				...item,
+				createdAt:
+					typeof item.createdAt === "number" ? item.createdAt : Date.now(),
+				updatedAt:
+					typeof item.updatedAt === "number" ? item.updatedAt : Date.now(),
+				messages: item.messages.map((msg) => ({
+					...msg,
+					streaming: false,
+				})),
+			}));
+		return sortSessions(valid);
+	} catch {
+		return [];
+	}
+}
+
+export function saveSessions(sessions: DadaSession[]): void {
+	if (!hasStorage()) return;
+	const sanitized = sortSessions(sessions).map((session) => ({
+		...session,
+		messages: session.messages.map((msg) => ({
+			...msg,
+			streaming: false,
+		})),
+	}));
+	try {
+		window.localStorage.setItem(
+			STORAGE_KEYS.sessions,
+			JSON.stringify(sanitized),
+		);
+	} catch {
+		// 若 base64 图片导致 localStorage 超限，从最旧会话起逐步剥离图片以保住文字记录
+		const pruned = sanitized.map((s) => ({
+			...s,
+			messages: s.messages.map((m) => ({ ...m })),
+		}));
+		for (let i = pruned.length - 1; i >= 0; i--) {
+			let changed = false;
+			for (const msg of pruned[i].messages) {
+				if (msg.images && msg.images.length > 0) {
+					delete msg.images;
+					changed = true;
+				}
+			}
+			if (!changed) continue;
+			try {
+				window.localStorage.setItem(
+					STORAGE_KEYS.sessions,
+					JSON.stringify(pruned),
+				);
+				return;
+			} catch {
+				// continue stripping older sessions
+			}
+		}
+	}
+}
+
+export function loadActiveSessionId(): string {
+	if (!hasStorage()) return "";
+	try {
+		return window.localStorage.getItem(STORAGE_KEYS.activeSessionId) || "";
+	} catch {
+		return "";
+	}
+}
+
+export function saveActiveSessionId(id: string): void {
+	if (!hasStorage()) return;
+	try {
+		if (id) window.localStorage.setItem(STORAGE_KEYS.activeSessionId, id);
+		else window.localStorage.removeItem(STORAGE_KEYS.activeSessionId);
+	} catch {
+		// ignore
+	}
+}
+
+export function loadAccessKey(): string {
+	if (!hasStorage()) return "";
+	try {
+		return (window.localStorage.getItem(STORAGE_KEYS.accessKey) || "").trim();
+	} catch {
+		return "";
+	}
+}
+
+export function saveAccessKey(key: string): void {
+	if (!hasStorage()) return;
+	try {
+		const cleaned = key.trim().toUpperCase();
+		if (cleaned) window.localStorage.setItem(STORAGE_KEYS.accessKey, cleaned);
+		else window.localStorage.removeItem(STORAGE_KEYS.accessKey);
+	} catch {
+		// ignore
+	}
+}
+
+export function loadSelectedModel(): string {
+	if (!hasStorage()) return "";
+	try {
+		return (
+			window.localStorage.getItem(STORAGE_KEYS.selectedModel) || ""
+		).trim();
+	} catch {
+		return "";
+	}
+}
+
+export function saveSelectedModel(modelId: string): void {
+	if (!hasStorage()) return;
+	try {
+		if (modelId)
+			window.localStorage.setItem(STORAGE_KEYS.selectedModel, modelId);
+		else window.localStorage.removeItem(STORAGE_KEYS.selectedModel);
+	} catch {
+		// ignore
+	}
+}
+
+export function loadSidebarCollapsed(): boolean {
+	if (!hasStorage()) return false;
+	try {
+		return window.localStorage.getItem(STORAGE_KEYS.sidebarCollapsed) === "1";
+	} catch {
+		return false;
+	}
+}
+
+export function saveSidebarCollapsed(collapsed: boolean): void {
+	if (!hasStorage()) return;
+	try {
+		window.localStorage.setItem(
+			STORAGE_KEYS.sidebarCollapsed,
+			collapsed ? "1" : "0",
+		);
+	} catch {
+		// ignore
+	}
+}
