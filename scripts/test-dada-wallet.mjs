@@ -164,6 +164,24 @@ assert.equal((await bal()).used_usd, 0.01048);
 await chat("gpt-image-2.6-sunburst");
 assert.equal((await bal()).used_usd, 0.04068);
 const deepseek = "deepseek-v4.1-flash";
+// A real SSE body must travel untouched on the unlimited route only.
+const nativeBody = 'data: {"choices":[{"delta":{"content":"长回复"}}]}\n\ndata: [DONE]\n\n';
+scope.fetch = () => new Response(nativeBody, {
+	headers: { "Content-Type":"text/event-stream; charset=utf-8", "X-Private": "private" }
+});
+try {
+	const response = await scope.worker.fetch(
+		new Request("https://test.net/api/chat", {
+			method: "POST", headers: { "X-Dada-Key": key },
+			body: JSON.stringify({ model: deepseek, messages: [{ role:"user", content:"绘制" }] }),
+		}), env, { waitUntil() {} },
+	);
+	assert.equal(response.headers.get("X-Dada-Stream"), "native");
+	assert.equal(response.headers.get("X-Private"), null);
+	assert.equal(await response.text(), nativeBody);
+} finally {
+	scope.fetch = respond;
+}
 const sheetChat = (model, text, workbooks) =>
 	call("chat", { model, messages: [{ role: "user", content: text, workbooks }] }, key);
 const fullTable = "【工作表 数据】\n行号\tA\tB\n1\t测量\t1\n".padEnd(95990, "1")+"\n2392\t2";

@@ -220,6 +220,17 @@ export async function streamChat(
 	let hitLengthLimit = false;
 	let stopped = false;
 	let hasContent = false;
+	// Native campus streams can contain hundreds of small events per second.
+	// Coalesce only UI notifications. Always flush the tail on EOF or failure.
+	let pendingText = "";
+	let pendingReasoning = "";
+	let lastPaint = Number.NEGATIVE_INFINITY;
+	const flush = () => {
+		if (pendingReasoning) params.onReasoningDelta?.(pendingReasoning);
+		if (pendingText) params.onContentDelta(pendingText);
+		pendingText = pendingReasoning = "";
+		lastPaint = performance.now();
+	};
 
 	const processLine = (rawLine: string): boolean => {
 		const line = rawLine.trim();
@@ -238,6 +249,8 @@ export async function streamChat(
 		}
 
 		if (json.error) {
+			if (params.model === "deepseek-v4.1-flash")
+				throw new Error("校内模型回复中断，请重试。");
 			const errMsg =
 				typeof json.error === "string"
 					? json.error
@@ -272,12 +285,13 @@ export async function streamChat(
 					delta.reasoning_content.length > 0 &&
 					params.onReasoningDelta
 				) {
-					params.onReasoningDelta(delta.reasoning_content);
+					pendingReasoning += delta.reasoning_content;
 				}
 				if (typeof delta.content === "string" && delta.content.length > 0) {
 					if (delta.content.trim()) hasContent = true;
-					params.onContentDelta(delta.content);
+					pendingText += delta.content;
 				}
+				if (performance.now() - lastPaint >= 48) flush();
 			}
 		}
 		return false;
@@ -314,5 +328,6 @@ export async function streamChat(
 		return "complete";
 	} finally {
 		reader.releaseLock();
+		flush();
 	}
 }

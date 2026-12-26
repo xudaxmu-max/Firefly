@@ -1243,6 +1243,35 @@ async function handleChat(request, env, ctx, corsHeaders) {
 			);
 		}
 
+		const streamHeaders = {
+			"Content-Type": "text/event-stream; charset=utf-8",
+			"Cache-Control": "no-cache, no-transform",
+			Connection: "keep-alive",
+			"X-Accel-Buffering": "no",
+			"X-Dada-Edge-Colo": String(request.cf?.colo || "unknown"),
+			"X-Dada-Upstream-Ray": String(
+				upstreamRes.headers.get("X-Upstream-Cf-Ray") ||
+					upstreamRes.headers.get("cf-ray") ||
+					"",
+			),
+			"Access-Control-Expose-Headers":
+				"X-Dada-Edge-Colo, X-Dada-Upstream-Ray",
+			...corsHeaders,
+		};
+		// Only authenticated, unmetered campus DeepSeek can skip accounting.
+		// Hand the native body directly to the runtime. Reading, teeing or
+		// transforming it in JS on each token exhausts CPU on long prompts.
+		if (
+			isCampusDeepSeek &&
+			billingMode === "unlimited" &&
+			/^text\/event-stream(?:;|$)/i.test(upstreamRes.headers.get("Content-Type") || "")
+		) {
+			return new Response(upstreamRes.body, {
+				status: 200,
+				headers: { ...streamHeaders, "X-Dada-Stream": "native" },
+			});
+		}
+
 		// === SSE 透传 + 精准 usage 统计 + 断流防逃单 ===
 		const decoder = new TextDecoder("utf-8");
 		let sseBuffer = "";
@@ -1457,24 +1486,7 @@ async function handleChat(request, env, ctx, corsHeaders) {
 			},
 		});
 
-		return new Response(stream, {
-			status: 200,
-			headers: {
-				"Content-Type": "text/event-stream; charset=utf-8",
-				"Cache-Control": "no-cache, no-transform",
-				Connection: "keep-alive",
-				"X-Accel-Buffering": "no",
-				"X-Dada-Edge-Colo": String(request.cf?.colo || "unknown"),
-				"X-Dada-Upstream-Ray": String(
-					upstreamRes.headers.get("X-Upstream-Cf-Ray") ||
-						upstreamRes.headers.get("cf-ray") ||
-						"",
-				),
-				"Access-Control-Expose-Headers":
-					"X-Dada-Edge-Colo, X-Dada-Upstream-Ray",
-				...corsHeaders,
-			},
-		});
+		return new Response(stream, { status: 200, headers: streamHeaders });
 	}
 }
 
