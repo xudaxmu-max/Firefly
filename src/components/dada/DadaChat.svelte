@@ -458,7 +458,7 @@ async function sendPrompt(overrideText?: string) {
 	};
 
 	try {
-		await streamChat({
+		const finish = await streamChat({
 			messages: historyPayload,
 			model: selectedModel,
 			accessKey,
@@ -485,6 +485,11 @@ async function sendPrompt(overrideText?: string) {
 			content: accContent,
 			reasoning: accReasoning,
 			images: accImages.length > 0 ? accImages : undefined,
+			truncated: finish === "length",
+			error:
+				finish === "complete" && !accContent.trim() && !accImages.length
+					? "模型未返回正文，请重试或要求先给出结论。"
+					: undefined,
 		});
 	} catch (err) {
 		if (controller.signal.aborted) {
@@ -883,7 +888,7 @@ onMount(() => {
 									{/if}
 
 									{#if msg.content}
-										<div class="dada-markdown" use:inlineResults={!msg.streaming && !msg.error}>
+										<div class="dada-markdown" use:inlineResults={!msg.streaming && !msg.error && !msg.truncated}>
 											{@html msg.localFile ? renderCodeBlock(msg.content, msg.localFile.language) : renderMsg(msg.content, renderedTick)}
 											{#if msg.streaming}
 												<span class="dada-stream-cursor" aria-hidden="true"></span>
@@ -925,6 +930,12 @@ onMount(() => {
 
 									{#if msg.error}
 										<div class="dada-msg-error">{msg.error}</div>
+									{:else if msg.truncated}
+										<div class="dada-msg-error">
+											{msg.content.trim()
+												? "已达到模型的长度上限，回答还没写完。可以发送“继续”接着写。"
+												: "模型在给出正文前已达到长度上限。可以要求先给结论，或把问题拆开问。"}
+										</div>
 									{/if}
 
 									{#if !msg.streaming && msg.content}

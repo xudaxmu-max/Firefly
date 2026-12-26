@@ -36,8 +36,7 @@ XMU_MODELS = "deepseek-v4.1-flash,local"
 ALLOWED_MODELS = "deepseek-v4.1-flash:DeepSeek V4.1 Flash (厦大),local:GLM (厦大),gpt-5.4-mini:GPT-5.4 mini,gpt-5.4-nano:GPT-5.4 nano,gpt-5.4:GPT-5.4,gpt-5.5:GPT-5.5,gpt-6.2-sol:GPT-6.2 Sol,gpt-6.3-astra:GPT-6.3 Astra,gpt-image-2.6-sunburst:GPT-Image 2.6 (生图),gpt-4.1-mini:GPT-4.1 mini"
 DEFAULT_MODEL = "deepseek-v4.1-flash"
 
-# 安全与成本上限（推理模型思考 token 计入 max_completion_tokens，设为 4096）
-MAX_TOKENS = "4096"
+# 以下只限制输入历史。单次思考和回答的长度由所选模型决定。
 MAX_INPUT_CHARS = "16000"
 MAX_MESSAGES = "20"
 

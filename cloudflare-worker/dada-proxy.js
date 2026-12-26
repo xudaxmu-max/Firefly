@@ -587,7 +587,6 @@ async function handleChat(request, env, ctx, corsHeaders) {
 
 	const maxMessages = parseIntEnv(env.MAX_MESSAGES, 20, 1, 100);
 	const maxInputChars = parseIntEnv(env.MAX_INPUT_CHARS, 16000, 100, 200_000);
-	const maxTokensLimit = parseIntEnv(env.MAX_TOKENS, 2048, 64, 16_384);
 
 	if (!Array.isArray(body?.messages) || body.messages.length === 0) {
 		return jsonResponse({ error: "对话消息不能为空。" }, 400, corsHeaders);
@@ -680,12 +679,6 @@ async function handleChat(request, env, ctx, corsHeaders) {
 			);
 		}
 	}
-
-	const reqMaxTokens = Number.parseInt(String(body.max_tokens ?? ""), 10);
-	const safeMaxTokens =
-		Number.isFinite(reqMaxTokens) && reqMaxTokens > 0
-			? Math.min(reqMaxTokens, maxTokensLimit)
-			: maxTokensLimit;
 
 	// === 文生图分支（gpt-image-*）===
 	if (/^gpt-image-/i.test(requestedModel)) {
@@ -812,15 +805,17 @@ async function handleChat(request, env, ctx, corsHeaders) {
 		return new Response(imgStream, { status: 200, headers: sseHeaders });
 	}
 
-	const useMaxCompletionTokens = !isXmuRoute;
 	const basePayload = {
 		model: requestedModel,
 		messages: upstreamMessages,
-		...(useMaxCompletionTokens
-			? { max_completion_tokens: safeMaxTokens }
-			: { max_tokens: safeMaxTokens }),
 		stream: true,
 	};
+	// 网页不指定输出长度，让上游自行分配思考和正文的预算。
+	// 仅在 API 调用方明确要求时传入单次生成上限。
+	const requestedTokens = body.max_completion_tokens ?? body.max_tokens;
+	if (Number.isSafeInteger(requestedTokens) && requestedTokens > 0) {
+		basePayload[isXmuRoute ? "max_tokens" : "max_completion_tokens"] = requestedTokens;
+	}
 	if (
 		typeof body.temperature === "number" &&
 		Number.isFinite(body.temperature) &&
@@ -910,6 +905,11 @@ async function handleChat(request, env, ctx, corsHeaders) {
 	const parseSseLine = (rawLine, controller) => {
 		if (streamFailed || seenDone) return;
 		const line = rawLine.trim();
+		// 长时间推理时保留上游的 SSE 保活信号，不回传注释原文。
+		if (line.startsWith(":")) {
+			controller.enqueue(encoder.encode(": keepalive\n\n"));
+			return true;
+		}
 		if (!line.startsWith("data:")) return;
 		const dataStr = line.slice(5).trim();
 		if (!dataStr) return;

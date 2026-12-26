@@ -9,6 +9,7 @@ export interface DadaMessage {
 	model?: string;
 	createdAt: number;
 	error?: string;
+	truncated?: boolean;
 	streaming?: boolean;
 	localFile?: { name: string; language: "python" | "html" };
 }

@@ -141,7 +141,9 @@ export interface StreamChatParams {
 	onImages?: (images: string[]) => void;
 }
 
-export async function streamChat(params: StreamChatParams): Promise<void> {
+export async function streamChat(
+	params: StreamChatParams,
+): Promise<"complete" | "length"> {
 	const baseUrl = getWorkerBaseUrl();
 	if (!isWorkerConfigured(baseUrl)) {
 		throw new Error(
@@ -186,6 +188,7 @@ export async function streamChat(params: StreamChatParams): Promise<void> {
 	const reader = res.body.getReader();
 	const decoder = new TextDecoder("utf-8");
 	let buffer = "";
+	let hitLengthLimit = false;
 
 	const processLine = (rawLine: string): boolean => {
 		const line = rawLine.trim();
@@ -227,7 +230,9 @@ export async function streamChat(params: StreamChatParams): Promise<void> {
 		if (Array.isArray(choices) && choices.length > 0) {
 			const first = choices[0] as {
 				delta?: { content?: unknown; reasoning_content?: unknown };
+				finish_reason?: string;
 			};
+			if (first?.finish_reason === "length") hitLengthLimit = true;
 			const delta = first?.delta;
 			if (delta) {
 				if (
@@ -264,9 +269,16 @@ export async function streamChat(params: StreamChatParams): Promise<void> {
 		buffer += decoder.decode();
 		if (!doneByMarker && buffer.trim()) {
 			for (const line of buffer.split(/\r?\n/)) {
-				if (processLine(line)) break;
+				if (processLine(line)) {
+					doneByMarker = true;
+					break;
+				}
 			}
 		}
+		if (hitLengthLimit) return "length";
+		if (!doneByMarker)
+			throw new Error("连接中断，未收到完整回复，请稍后重试。");
+		return "complete";
 	} finally {
 		reader.releaseLock();
 	}
