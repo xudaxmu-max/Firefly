@@ -8,19 +8,49 @@ function printLine(value) {
 	remaining -= text.length + 1;
 	postMessage({ kind: "text", value: text });
 }
+
+// Resolve real import statements against the pinned Pyodide distribution only.
+// Retry a failed download once, before running any user code.
+async function loadImports(py, source) {
+	for (let attempt = 0; attempt < 2; attempt++) {
+		let failed = false;
+		try {
+			await py.loadPackagesFromImports(source, {
+				checkIntegrity: true,
+				messageCallback: () => postMessage({ kind: "packages" }),
+				errorCallback: () => {
+					failed = true;
+				},
+			});
+			if (!failed) return;
+		} catch (error) {
+			// Let runPythonAsync report syntax errors with the original line number.
+			if (/SyntaxError|IndentationError|TabError/.test(error.message)) return;
+		}
+		if (attempt === 0) await new Promise((resolve) => setTimeout(resolve, 800));
+	}
+	throw new Error(
+		"所需的 Python 库下载失败，请检查网络后刷新页面。手机无需安装 Python。",
+	);
+}
+
 self.onmessage = async ({ data: source }) => {
 	try {
+		if (typeof WebAssembly === "undefined") {
+			throw new Error(
+				"当前浏览器不支持 WebAssembly，请使用新版 Safari 或 Chrome 打开。",
+			);
+		}
 		importScripts(`${PyBase}pyodide.js`);
 		const py = await self.loadPyodide({
 			indexURL: PyBase,
 			stdout: printLine,
 			stderr: printLine,
 		});
-		const plotting = /\bmatplotlib\b|\bpyplot\b/.test(source);
-		if (plotting || /\bnumpy\b/.test(source)) {
-			postMessage({ kind: "packages" });
-			await py.loadPackage(plotting ? ["numpy", "matplotlib"] : ["numpy"]);
-		}
+		await loadImports(py, source);
+		// On mobile, keep the initial import out of the code execution time limit.
+		if (py.loadedPackages.sympy) py.runPython('__import__("sympy")').destroy();
+		const plotting = !!py.loadedPackages.matplotlib;
 		if (plotting) {
 			await py.runPythonAsync(`
 import base64 as _b64, io as _io
@@ -51,7 +81,16 @@ _plt.show = _show
 	} catch (e) {
 		const detail = String(e?.message ?? e)
 			.split('File "dada.py"')
-			.at(-1);
-		postMessage({ kind: "error", value: detail.slice(-1600) });
+			.at(-1)
+			.replace(/^, line (\d+).*\n/, "第 $1 行\n");
+		const missing = detail.match(
+			/ModuleNotFoundError: No module named '([^']+)'/,
+		);
+		postMessage({
+			kind: "error",
+			value: missing
+				? `浏览器里的 Python 环境未能加载「${missing[1].slice(0, 120)}」。请检查库名和导入语句，部分库不支持在浏览器中运行。`
+				: detail.slice(-1600),
+		});
 	}
 };
