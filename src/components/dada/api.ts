@@ -29,12 +29,14 @@ function normalizeModels(raw: unknown): DadaModelOption[] | undefined {
 			typeof (item as { id?: unknown }).id === "string"
 		) {
 			const obj = item as { id: string; label?: string; description?: string };
+			const id = obj.id.trim();
+			const label = typeof obj.label === "string" ? obj.label.trim() : "";
 			list.push({
-				id: obj.id.trim(),
+				id,
 				label:
-					typeof obj.label === "string" && obj.label.trim()
-						? obj.label.trim()
-						: obj.id.trim(),
+					(id === "deepseek-v4.1-flash" || id === "local"
+						? label.replace(/\s*\(厦大\)$/, "")
+						: label) || id,
 				description:
 					typeof obj.description === "string" ? obj.description : undefined,
 			});

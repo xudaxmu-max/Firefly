@@ -21,8 +21,8 @@ export function isWorkerConfigured(
 export const DEFAULT_FREE_DAILY_LIMIT = 15;
 
 export const FALLBACK_MODELS: DadaModelOption[] = [
-	{ id: "deepseek-v4.1-flash", label: "DeepSeek V4.1 Flash (厦大)" },
-	{ id: "local", label: "GLM (厦大)" },
+	{ id: "deepseek-v4.1-flash", label: "DeepSeek V4.1 Flash" },
+	{ id: "local", label: "GLM" },
 	{ id: "gpt-5.4-mini", label: "GPT-5.4 mini" },
 	{ id: "gpt-5.4-nano", label: "GPT-5.4 nano" },
 	{ id: "gpt-5.4", label: "GPT-5.4" },
