@@ -1,0 +1,138 @@
+---
+import { Icon } from "astro-icon/components";
+import { url } from "@/utils/url-utils";
+
+const repo = "https://github.com/xudaxmu-max/InkDrop-Overlay";
+---
+
+<dialog id="inkdrop" aria-labelledby="inkdrop-title">
+	<div class="panel">
+		<div class="intro">
+			<div>
+				<h2 id="inkdrop-title">墨迹 InkDrop</h2>
+				<p>按住 F9 随手标注，松开继续操作。</p>
+			</div>
+			<form method="dialog">
+				<button aria-label="关闭"><Icon name="material-symbols:close-rounded" /></button>
+			</form>
+		</div>
+		<video
+			controls playsinline preload="none"
+			poster={url("/media/inkdrop/cover.webp")}
+			src={url("/media/inkdrop/demo.mp4")}
+			width="1920" height="1080" aria-label="墨迹屏幕标注演示"
+		>
+			<a href={url("/media/inkdrop/demo.mp4")} data-no-swup>下载演示视频</a>
+		</video>
+		<div class="downloads">
+			<a class="primary" href={`${repo}/releases/latest/download/InkDrop.exe`} data-no-swup>
+				<Icon name="material-symbols:download-rounded" /> 下载 Windows 版
+			</a>
+			<a data-zip href={`${repo}/releases/latest`} target="_blank" rel="noopener noreferrer" data-no-swup>
+				<Icon name="material-symbols:folder-zip-outline-rounded" /> 便携 ZIP
+			</a>
+		</div>
+		<div class="details">
+			<p>Windows 10 / 11 x64 · 免安装<span data-release></span></p>
+			<nav aria-label="墨迹相关链接">
+				<a href={repo} target="_blank" rel="noopener noreferrer" data-no-swup>
+					<Icon name="simple-icons:github" /> GitHub
+				</a>
+				<a href={url("/posts/inkdrop/")} data-no-swup>
+					<Icon name="material-symbols:menu-book-rounded" /> 阅读介绍
+				</a>
+			</nav>
+		</div>
+	</div>
+</dialog>
+
+<script>
+	// ZIP 文件名含版本号。仅在打开弹窗后查询，离线或限流时保留发布页入口。
+	async function loadRelease(dialog: HTMLDialogElement) {
+		const project = "xudaxmu-max/InkDrop-Overlay";
+		const response = await fetch(`https://api.github.com/repos/${project}/releases/latest`, {
+			referrerPolicy: "no-referrer",
+		});
+		if (!response.ok) return;
+		const release: { tag_name: string; assets: { name: string; size: number }[] } = await response.json();
+		const exe = release.assets.find((asset) => asset.name === "InkDrop.exe");
+		const info = dialog.querySelector("[data-release]");
+		if (exe && info) {
+			info.textContent = ` · ${release.tag_name} · ${Math.round(exe.size / 1024)} KB`;
+		}
+		const zip = release.assets.find((asset) => /^InkDrop-[\d.]+-windows-x64\.zip$/i.test(asset.name));
+		const link = dialog.querySelector<HTMLAnchorElement>("[data-zip]");
+		if (zip && link) {
+			link.href = `https://github.com/${project}/releases/latest/download/${zip.name}`;
+		}
+	}
+	function watchInkDrop() {
+		const dialog = document.querySelector<HTMLDialogElement>("dialog#inkdrop");
+		if (!dialog || dialog.dataset.watching) return;
+		dialog.dataset.watching = "true";
+		const observer = new MutationObserver(() => {
+			if (!dialog.open) return;
+			observer.disconnect();
+			loadRelease(dialog).catch(() => {});
+		});
+		observer.observe(dialog, { attributeFilter: ["open"] });
+	}
+	watchInkDrop();
+	document.addEventListener("swup:page:view", watchInkDrop);
+</script>
+
+<style>
+	:global(html:has(#inkdrop[open])) { overflow: hidden; }
+	dialog {
+		width: min(40rem, 94vw);
+		max-width: none;
+		max-height: 92dvh;
+		margin: auto;
+		padding: 0;
+		border: 1px solid #ffffff24;
+		border-radius: 1.5rem;
+		background: radial-gradient(90% 75% at 100% 0%, #322c53, transparent), #17171f;
+		box-shadow: 0 24px 84px #0008;
+		color: #fafaff;
+		color-scheme: dark;
+		overscroll-behavior: contain;
+	}
+	dialog::backdrop { background: #070712ad; backdrop-filter: blur(9px); }
+	.panel {
+		display: grid;
+		padding: clamp(.9rem, 3vw, 1.4rem);
+		gap: 1.1rem;
+	}
+	.intro, .details, nav, a, button { display: flex; align-items: center; }
+	.intro, .details { justify-content: space-between; gap: .8rem; }
+	h2 { font-size: 1.45rem; font-weight: 750; line-height: 1.3; letter-spacing: -.025em; }
+	p { color: #c1c0d1; font-size: .83rem; }
+	.intro p { margin-top: .25rem; font-size: .93rem; }
+	button, a {
+		justify-content: center;
+		gap: .38rem;
+		text-decoration: none;
+		color: inherit;
+		cursor: pointer;
+		border-radius: .8rem;
+	}
+	button, .downloads a { background: #ffffff0e; border: 1px solid #ffffff1f; }
+	button { width: 2.4rem; height: 2.4rem; font-size: 1.3rem; border-radius: 50%; }
+	video { width: 100%; height: auto; aspect-ratio: 16/9; background: #101014; border-radius: .85rem; }
+	.downloads { display: grid; grid-template-columns: 1.7fr 1fr; gap: .65rem; }
+	.downloads a { min-height: 3rem; font-size: .96rem; font-weight: 650; }
+	.downloads .primary { background: linear-gradient(110deg, #c4d9ff, #d0baff); color: #15122a; }
+	.downloads :global(svg) { font-size: 1.25em; }
+	.details { flex-wrap: wrap; gap: .4rem; }
+	nav { gap: 1.1rem; }
+	nav a { font-size: .87rem; min-height: 2rem; color: #ebe7ff; }
+	button:hover, .downloads a:hover { background-color: #ffffff26; filter: brightness(1.1); }
+	nav a:hover { color: #c6b5ff; }
+	:is(button, a):focus-visible { outline: 2px solid #c9c1ff; outline-offset: 3px; }
+	@media (max-width: 34rem) {
+		.panel { gap: .85rem; }
+		.downloads { gap: .45rem; }
+		.downloads a { font-size: .85rem; gap: .24rem; }
+		.details { flex-direction: column; }
+	}
+</style>

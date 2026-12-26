@@ -1,5 +1,12 @@
 export const labConfig = [
 	{
+		title: "墨迹 InkDrop",
+		kind: "工具",
+		href: "/posts/inkdrop/",
+		cover: "/media/inkdrop/cover.webp",
+		dialog: "inkdrop",
+	},
+	{
 		title: "BGC-SEA 仪器监测",
 		kind: "工具",
 		href: "/lab/bgc-sea/",

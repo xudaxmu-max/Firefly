@@ -1,5 +1,6 @@
 ---
 import JournalShelf from "@/components/controls/JournalShelf.astro";
+import InkDropDialog from "@/components/features/InkDropDialog.astro";
 import { labConfig } from "@/config/labConfig";
 import MainGridLayout from "@/layouts/MainGridLayout.astro";
 import { url } from "@/utils/url-utils";
@@ -12,14 +13,21 @@ const options = kinds.map((label) => ({ label }));
 	<lab-shelf>
 		<JournalShelf heading="实验室" headingTag="h1" railLabel="按作品类型切换" entriesId="works" {options}>
 			<div class="shelf-grid">
-				{labConfig.map(({ href, cover, title, kind }) => (
-					<a href={url(href)} data-no-swup data-kind={kinds.indexOf(kind)}>
-						<img src={url(cover)} alt="" width="960" height="600" loading="lazy" />
-						<span>{title}</span>
+				{labConfig.map((work) => (
+					<a
+						href={url(work.href)}
+						data-no-swup
+						data-kind={kinds.indexOf(work.kind)}
+						aria-haspopup={"dialog" in work ? "dialog" : undefined}
+						aria-controls={"dialog" in work ? work.dialog : undefined}
+					>
+						<img src={url(work.cover)} alt="" width="960" height="600" loading="lazy" />
+						<span>{work.title}</span>
 					</a>
 				))}
 			</div>
 		</JournalShelf>
+		<InkDropDialog />
 	</lab-shelf>
 
 	<script>
@@ -34,6 +42,22 @@ const options = kinds.map((label) => ({ label }));
 				if (!grid || !count) return;
 				this.events = new AbortController();
 				const cards = grid.querySelectorAll<HTMLAnchorElement>("[data-kind]");
+				for (const card of cards) {
+					const id = card.getAttribute("aria-controls");
+					if (!id) continue;
+					const dialog = this.querySelector<HTMLDialogElement>(`dialog#${id}`);
+					if (!dialog?.showModal) continue;
+					const options = { signal: this.events.signal };
+					card.addEventListener("click", (event) => {
+						if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+						event.preventDefault();
+						dialog.showModal();
+					}, options);
+					dialog.addEventListener("close", () => dialog.querySelector("video")?.pause(), options);
+					dialog.addEventListener("click", (event) => {
+						if (event.target === dialog) dialog.close();
+					}, options);
+				}
 				bindShelfRail(this, this.events.signal, 0, (index) => {
 					let shown = 0;
 					for (const card of cards) {
