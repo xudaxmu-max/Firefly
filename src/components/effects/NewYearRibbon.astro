@@ -1,0 +1,224 @@
+---
+const wishes = [
+	"万家灯火迎新岁",
+	"满城烟花照团圆",
+	"岁岁平安",
+	"年年有余",
+	"愿新年胜旧年",
+	"愿欢喜常相伴",
+	"福满人间",
+	"喜上眉梢",
+	"所愿皆如意",
+	"所行皆坦途",
+];
+const still = { left: "岁岁平安", middle: "福满人间", right: "年年有余" };
+---
+
+<new-year-ribbon data-pagefind-ignore>
+	<svg width="0" height="0" aria-hidden="true">
+		<defs>
+			<g id="ny-lantern" fill="currentColor">
+				<path d="M12 3h8v2h-8zm0 19h8v2.2h-8zM15 24h2l.8 6h-3.6z" />
+				<ellipse cx="16" cy="13.5" rx="4.1" ry="7.9" />
+				<path d="M12.6 6C1.7 7.6 1.7 19.4 12.6 21 9 17.9 9 9.1 12.6 6m6.8 0C30.3 7.6 30.3 19.4 19.4 21 23 17.9 23 9.1 19.4 6" />
+			</g>
+			<g id="ny-firework" fill="currentColor">
+				{[0, 45, 90, 135, 180, 225, 270, 315].map((angle) => (
+					<path transform={`rotate(${angle} 16 16)`} d="M16 1l1.55 3L16 12l-1.55-8zM20 6l1.6 1.4-3.8 5z" />
+				))}
+				<circle cx="16" cy="16" r="2" />
+			</g>
+		</defs>
+	</svg>
+	<button
+		type="button"
+		aria-label="新春祝福"
+		aria-pressed="false"
+		aria-description={wishes.join("，")}
+		disabled
+	>
+		<span class="artwork" aria-hidden="true">
+			{Object.entries(still).map(([face, greeting]) => (
+				<span class:list={["face", face]} data-still={greeting}>
+					<span class="track">
+						{[0, 1].map(() => (
+							<span class="repeat">
+								{wishes.map((wish, index) => (
+									<span class="wish">
+										{wish}
+										<svg viewBox="0 0 32 32">
+											<use href={index % 2 ? "#ny-lantern" : "#ny-firework"} />
+										</svg>
+									</span>
+								))}
+							</span>
+						))}
+					</span>
+				</span>
+			))}
+		</span>
+	</button>
+</new-year-ribbon>
+
+<script>
+	class NewYearRibbon extends HTMLElement {
+		private events?: AbortController;
+
+		connectedCallback() {
+			const button = this.querySelector("button");
+			if (!button) return;
+			const motion = matchMedia("(prefers-reduced-motion: reduce)");
+			this.events = new AbortController();
+			const { signal } = this.events;
+			const sync = () => {
+				button.disabled = motion.matches;
+				button.setAttribute("aria-label", motion.matches ? "新春祝福" : "暂停新春祝福滚动");
+			};
+			sync();
+			motion.addEventListener("change", sync, { signal });
+			button.addEventListener("click", () => {
+				button.ariaPressed = String(button.ariaPressed !== "true");
+			}, { signal });
+		}
+
+		disconnectedCallback() {
+			this.events?.abort();
+		}
+	}
+	if (!customElements.get("new-year-ribbon")) customElements.define("new-year-ribbon", NewYearRibbon);
+</script>
+
+<style>
+	/* Use the space between the fixed navigation and the headline. */
+	new-year-ribbon {
+		position: relative;
+		display: block;
+		height: 0;
+		z-index: 1;
+	}
+	new-year-ribbon > svg { position: absolute; }
+	button {
+		--strip: clamp(28px, 2.2vw, 38px);
+		--fold: 35.625%;
+		--shape: polygon(0 0, var(--fold) 16.667%, calc(100% - var(--fold)) 16.667%, 100% 0,
+			100% 100%, calc(100% - var(--fold)) 83.333%, var(--fold) 83.333%, 0 100%);
+		position: absolute;
+		left: 50%;
+		top: clamp(-24px, 10px - 2.2vw, -4px);
+		transform: translate(-50%, -50%);
+		overflow: clip;
+		width: 95vw;
+		height: calc(var(--strip) * 1.5);
+		display: block;
+		padding: 0;
+		border: 0;
+		border-radius: 0;
+		background: transparent;
+		color: #fff1c6;
+		font: 700 calc(var(--strip) * 1.04)/1 "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+		letter-spacing: .1em;
+		touch-action: manipulation;
+		user-select: none;
+	}
+	button:enabled { cursor: pointer; }
+	button::before, button::after {
+		content: "";
+		position: absolute;
+		inset: 0;
+		clip-path: var(--shape);
+		background: linear-gradient(#ffdf8b, #e5973e);
+	}
+	button::after {
+		inset-block: 1.2px;
+		background:
+			linear-gradient(#97000b57, transparent 40%, #64000c33),
+			linear-gradient(90deg, #e61519, #a10517 var(--fold), #d6161d var(--fold) calc(100% - var(--fold)),
+				#a10517 calc(100% - var(--fold)), #e61519);
+	}
+	/* Draw at double size so characters stay sharp on the enlarged ends. */
+	.artwork {
+		position: absolute;
+		z-index: 1;
+		left: 0;
+		top: 50%;
+		width: 200%;
+		height: calc(2 * var(--strip));
+		transform-origin: left center;
+		transform: translateY(-50%) scale(.5);
+		container-type: inline-size;
+	}
+	.face {
+		position: absolute;
+		inset-block: 0;
+		overflow: clip;
+		width: var(--fold);
+	}
+	/* Three synchronised windows onto one line. The outer edges are
+	   1.5 times the centre height at a distance of 2 × 35.625cqw × tan(30°). */
+	.left {
+		left: 0;
+		transform-origin: right center;
+		transform: perspective(41.136cqw) rotateY(30deg);
+	}
+	.middle {
+		--offset: -35.625cqw;
+		left: var(--fold);
+		width: calc(100% - 2 * var(--fold));
+	}
+	.right {
+		--offset: -64.375cqw;
+		right: 0;
+		transform-origin: left center;
+		transform: perspective(41.136cqw) rotateY(-30deg);
+	}
+	.track, .repeat {
+		display: flex;
+		flex: none;
+		align-items: center;
+		height: 100%;
+		white-space: nowrap;
+	}
+	.track {
+		position: relative;
+		left: var(--offset, 0);
+		width: max-content;
+	}
+	.repeat {
+		min-width: 100cqw;
+		justify-content: space-around;
+	}
+	.wish { display: contents; }
+	.wish svg {
+		width: 1.5em;
+		height: 1.5em;
+		margin-inline: 1.3em;
+		flex: none;
+		color: #ffda75;
+	}
+	@media (max-width: 600px) {
+		button { width: 100%; }
+	}
+	/* Keep each greeting whole when the system requests a still banner. */
+	@media (prefers-reduced-motion: reduce) {
+		.track { display: none; }
+		.face {
+			display: grid;
+			place-items: center;
+			white-space: nowrap;
+			font-size: min(1em, 6cqw);
+		}
+		.left { padding-left: 7%; }
+		.right { padding-right: 7%; }
+		.face::before { content: attr(data-still); }
+	}
+	@media (prefers-reduced-motion: no-preference) {
+		button:enabled .track { animation: roll 68s linear infinite; }
+	}
+	button[aria-pressed="true"] .track { animation-play-state: paused; }
+	@media (hover: hover) {
+		button:enabled:hover .track { animation-play-state: paused; }
+	}
+	@keyframes roll {
+		to { transform: translateX(-50%); }
+	}
+</style>
