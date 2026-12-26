@@ -1,16 +1,62 @@
 ---
 import "katex/dist/katex.min.css";
+import { Icon } from "astro-icon/components";
 import DadaChat from "@/components/dada/DadaChat.svelte";
+import { navBarConfig } from "@/config";
 import MainGridLayout from "@/layouts/MainGridLayout.astro";
 ---
 
 <MainGridLayout title="哒哒" description="哒哒 — 在线 AI 对话助手">
 	<div class="dada-root" data-pagefind-ignore>
-		<DadaChat client:load />
+		<DadaChat client:load>
+			<nav class="dada-capsule" aria-label="博客导航">
+				{navBarConfig.links.map((link) => (
+					<a href={link.url} aria-label={link.name} title={link.name} aria-current={link.url === "/dada/" ? "page" : undefined}>
+						<Icon name={link.icon!} />
+						<span>{link.name}</span>
+					</a>
+				))}
+			</nav>
+		</DadaChat>
 	</div>
 </MainGridLayout>
 
 <style>
+	.dada-capsule {
+		display: flex;
+		align-items: center;
+		gap: 2px;
+		width: fit-content;
+		margin: 0 auto;
+		padding: 4px 6px;
+		font-size: 15px;
+		font-weight: 620;
+		color: #f6f4ef;
+		background: linear-gradient(160deg, #27272cee, #0c0c0df7 55%);
+		box-shadow: 0 0 0 1px #ffffff1a, 0 3px 16px #0003;
+		border-radius: 99px;
+	}
+	.dada-capsule a {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		gap: 6px;
+		height: 36px;
+		border-radius: 99px;
+		padding-inline: clamp(6px, 1vw, 13px);
+		white-space: nowrap;
+	}
+	.dada-capsule :global(svg) { width: 16px; height: 16px; }
+	.dada-capsule a[aria-current] {
+		background: linear-gradient(170deg, white, #d3d3d9);
+		color: #121211;
+	}
+	.dada-capsule a:not([aria-current]):hover { background: #36363c; }
+	@media (max-width: 680px) {
+		.dada-capsule span { display: none; }
+		.dada-capsule a { width: clamp(36px, 11vw, 44px); padding: 0; }
+		.dada-capsule :global(svg) { width: 18px; height: 18px; }
+	}
 	.dada-root {
 		position: fixed;
 		inset: 0;

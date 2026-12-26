@@ -1,0 +1,179 @@
+// Offline tests. Run with Node 24. SQLite, KV and model responses stay in memory.
+import { DatabaseSync } from "node:sqlite";
+import { readFileSync } from "node:fs";
+import assert from "node:assert/strict";
+import * as money from "../cloudflare-worker/usd-wallet.js";
+import vm from "node:vm";
+let source = readFileSync(
+	new URL("../cloudflare-worker/dada-proxy.js", import.meta.url),
+	"utf8",
+)
+	.replace(/^import .*$/gm, "")
+	.replaceAll("export class", "class")
+	.replace("export default {", "globalThis.worker={");
+const sql = new DatabaseSync(":memory:");
+const db = {
+	exec: (q, ...args) => {
+		let rows = sql.prepare(q).all(...args);
+		return {
+			toArray() {
+				return rows;
+			},
+		};
+	},
+};
+money.setupWallet(db);
+const run = (act, data) => money.wallet(db, act, data);
+const kv = new Map([
+	["key:OLD", JSON.stringify({ budget_cny: 5, used_cny: 1.27 })],
+]);
+let body;
+let fail = false;
+function respond(url, init) {
+	body = JSON.parse(init.body);
+	if (fail)
+		return Response.json({ error: { message: "test" } }, { status: 403 });
+	if (body.model.includes("image"))
+		return Response.json({
+			data: [{ b64_json: "UklGRm8=" }],
+			usage: { input_tokens: 40, output_tokens: 1000 },
+		});
+	return new Response(
+		"data: " +
+			JSON.stringify({
+				choices: [{ delta: { content: "ok" } }],
+				usage: {
+					prompt_tokens: 1000,
+					prompt_tokens_details: { cached_tokens: 200 },
+					completion_tokens: 100,
+				},
+			}) +
+			"\n\ndata: [DONE]\n\n",
+	);
+}
+const scope = {
+	...money,
+	DurableObject: class {},
+	fetch: respond,
+	Request,
+	Response,
+	URL,
+	Headers,
+	ReadableStream,
+	TextEncoder,
+	TextDecoder,
+	setInterval,
+	clearInterval,
+	crypto,
+};
+vm.runInNewContext(source, scope);
+const env = {
+	LOCAL_USD_SECRET: "placeholder",
+	ADMIN_SECRET: "unrelated",
+	UPSTREAM_BASE_URL: "https://api.openai.com/v1",
+	XMU_BASE_URL: "https://dada-xmu.87651818.xyz/v1",
+	UPSTREAM_API_KEY: "fake",
+	XMU_API_KEY: "fake2",
+	DADA_KV: {
+		get: async (k, t) =>
+			t === "json" ? JSON.parse(kv.get(k) || "null") : kv.get(k),
+		put: async (k, v) => kv.set(k, v),
+	},
+	OPENAI_RELAY: { idFromName: (x) => x, get: () => ({ fetch: respond }) },
+	DOLLARS: {
+		idFromName: (x) => x,
+		get: () => ({ run: async (...args) => run(...args) }),
+	},
+	RATE_LIMIT_PER_MIN: 200,
+	FREE_DAILY_LIMIT: 1,
+};
+async function call(path, data, key = "", auth = "", extra = {}) {
+	const res = await scope.worker.fetch(
+		new Request("https://test.net/api/" + path, {
+			method: data ? "POST" : "GET",
+			headers: { "X-Dada-Key": key, Authorization: "Bearer " + auth, ...extra },
+			body: JSON.stringify(data),
+		}),
+		env,
+		{ waitUntil() {} },
+	);
+	const txt = await res.text();
+	return {
+		code: res.status,
+		result: txt.startsWith("{") ? JSON.parse(txt) : txt,
+	};
+}
+const admin = (action, args = {}) =>
+	call("admin/usd", { action, ...args }, "", "placeholder");
+assert.equal((await call("admin/usd", { action: "list" })).code, 401);
+assert.equal(
+	(
+		await call("admin/usd", { action: "list" }, "", "placeholder", {
+			Origin: "https://test.net",
+		})
+	).code,
+	403,
+);
+assert.equal(
+	(await call("admin/keys", undefined, "", "placeholder")).code,
+	401,
+);
+let create = { face: 5, count: 5, op: crypto.randomUUID() };
+for (let i = 0; i < 2; i++)
+	assert.equal((await admin("create", create)).result.ids.length, 5);
+let summary = (await admin("list")).result;
+assert.equal(summary.cards.length, 5);
+assert.equal(summary.cards[0].token, undefined);
+const args = { id: 1, revision: 0, op: crypto.randomUUID(), note: "student01" };
+const key = (await admin("issue", args)).result.key;
+assert.equal(key.length, 32);
+assert.equal(
+	(await admin("issue", { ...args, op: crypto.randomUUID() })).code,
+	409,
+);
+const bal = async (k = key) => (await call("balance", undefined, k)).result;
+assert.equal((await bal()).remaining_usd, 5);
+assert.equal((await bal()).note, undefined);
+const chat = (model, k = key, reasoning_effort) =>
+	call(
+		"chat",
+		{ model, reasoning_effort, messages: [{ role: "user", content: "hello" }] },
+		k,
+	);
+let r = await chat("gpt-6.3-astra", key, "xhigh");
+assert.equal(r.code, 200);
+assert.ok(r.result.includes("[DONE]"));
+assert.equal(body.reasoning_effort, "xhigh");
+assert.equal((await bal()).used_usd, 0.01048);
+await chat("gpt-image-2.6-sunburst");
+assert.equal((await bal()).used_usd, 0.04068);
+assert.equal((await chat("local")).code, 200);
+assert.equal((await chat("deepseek-v4.1-flash")).code, 429);
+assert.equal((await bal()).used_usd, 0.04068);
+assert.equal((await chat("local", key, "low")).code, 400);
+fail = true;
+assert.equal((await chat("gpt-5.4")).code, 403);
+fail = false;
+assert.equal((await bal()).used_usd, 0.04068);
+assert.ok(run("open", { key, ticket: "A" }).remaining);
+assert.equal((await chat("gpt-5.4")).code, 409);
+run("finish", { key, ticket: "A", cost: 0 });
+let plus = { id: 1, revision: 1, op: crypto.randomUUID(), cents: 200 };
+for (let i = 0; i < 2; i++)
+	assert.equal((await admin("topup", plus)).code, 200);
+assert.equal((await bal()).budget_usd, 7);
+await admin("toggle", {
+	id: 1,
+	revision: 2,
+	op: crypto.randomUUID(),
+	enabled: false,
+});
+assert.equal((await chat("gpt-5.4")).code, 403);
+assert.equal((await chat("local")).code, 403);
+assert.equal((await bal("OLD")).remaining_cny, 3.73);
+assert.equal((await chat("local", "OLD")).code, 200);
+assert.ok((await bal("OLD")).remaining_cny < 3.73);
+assert.equal(money.costNano("gpt-5.4", 300000, 1000, 0), 1522500000);
+console.log(
+	"PASS auth, batch, stock, replay, issue collision, cached input, images, effort, campus cap, failures, concurrent calls, topup, disable, CNY and long context",
+);

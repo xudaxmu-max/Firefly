@@ -4,7 +4,12 @@ import {
 	getWorkerBaseUrl,
 	isWorkerConfigured,
 } from "./config";
-import type { DadaBalanceInfo, DadaModelOption } from "./types";
+import {
+	type DadaBalanceInfo,
+	type DadaModelOption,
+	effortLabels,
+	type ReasoningEffort,
+} from "./types";
 
 function buildHeaders(accessKey?: string): Record<string, string> {
 	const headers: Record<string, string> = {
@@ -28,7 +33,12 @@ function normalizeModels(raw: unknown): DadaModelOption[] | undefined {
 			typeof item === "object" &&
 			typeof (item as { id?: unknown }).id === "string"
 		) {
-			const obj = item as { id: string; label?: string; description?: string };
+			const obj = item as {
+				id: string;
+				label?: string;
+				description?: string;
+				reasoning_efforts?: unknown;
+			};
 			const id = obj.id.trim();
 			const label = typeof obj.label === "string" ? obj.label.trim() : "";
 			list.push({
@@ -39,6 +49,12 @@ function normalizeModels(raw: unknown): DadaModelOption[] | undefined {
 						: label) || id,
 				description:
 					typeof obj.description === "string" ? obj.description : undefined,
+				efforts: Array.isArray(obj.reasoning_efforts)
+					? obj.reasoning_efforts.filter(
+							(level): level is ReasoningEffort =>
+								typeof level === "string" && Object.hasOwn(effortLabels, level),
+						)
+					: undefined,
 			});
 		}
 	}
@@ -117,6 +133,11 @@ export async function fetchBalance(
 		freeUsed: typeof data.free_used === "number" ? data.free_used : undefined,
 		freeRemaining:
 			typeof data.free_remaining === "number" ? data.free_remaining : undefined,
+		budgetUsd:
+			typeof data.budget_usd === "number" ? data.budget_usd : undefined,
+		usedUsd: typeof data.used_usd === "number" ? data.used_usd : undefined,
+		remainingUsd:
+			typeof data.remaining_usd === "number" ? data.remaining_usd : undefined,
 		budgetCny:
 			typeof data.budget_cny === "number" ? data.budget_cny : undefined,
 		usedCny: typeof data.used_cny === "number" ? data.used_cny : undefined,
@@ -132,6 +153,7 @@ export async function fetchBalance(
 }
 
 export interface StreamChatParams {
+	reasoningEffort?: ReasoningEffort;
 	messages: Array<{ role: "user" | "assistant"; content: string }>;
 	model: string;
 	accessKey?: string;
@@ -156,6 +178,7 @@ export async function streamChat(
 		headers: buildHeaders(params.accessKey),
 		body: JSON.stringify({
 			model: params.model,
+			reasoning_effort: params.reasoningEffort,
 			messages: params.messages,
 			stream: true,
 		}),

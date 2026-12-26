@@ -12,6 +12,53 @@
  */
 
 import { DurableObject } from "cloudflare:workers";
+import { wallet, setupWallet, prices, costNano } from "./usd-wallet.js";
+
+export class DollarWallet extends DurableObject {
+	constructor(ctx, env) {
+		super(ctx, env);
+		setupWallet(ctx.storage.sql);
+	}
+	run(action, data) {
+		return this.ctx.storage.transactionSync(() =>
+			wallet(this.ctx.storage.sql, action, data),
+		);
+	}
+}
+function ledger(env) {
+	return env.DOLLARS.get(env.DOLLARS.idFromName("dada-usd-v1"));
+}
+
+function isDollar(key) {
+	return /^[0-9A-F]{32}$/.test(key);
+}
+
+async function handleDollars(request, env) {
+	// Local client only. Never accept browser requests or the public key header.
+	if (request.method !== "POST" || request.headers.has("Origin"))
+		return jsonResponse({ error: "请求不受支持。" }, 403);
+	if (!checkRateLimit("usd:" + getClientIp(request), 80).ok)
+		return jsonResponse({ error: "请稍后再试。" }, 429);
+	const auth = request.headers.get("Authorization") || "";
+	if (
+		!env.LOCAL_USD_SECRET ||
+		!auth.startsWith("Bearer ") ||
+		!constantTimeEqual(auth.slice(7), env.LOCAL_USD_SECRET)
+	) {
+		return jsonResponse({ error: "管理凭据无效。" }, 401);
+	}
+	try {
+		const { action, ...data } = await request.json();
+		if (
+			!["list", "create", "issue", "toggle", "topup", "note"].includes(action)
+		)
+			return jsonResponse({ error: "操作无效。" }, 400);
+		const result = await ledger(env).run(action, data);
+		return jsonResponse(result, result.status || 200);
+	} catch {
+		return jsonResponse({ error: "管理操作失败，请先刷新核对。" }, 500);
+	}
+}
 
 const DEFAULT_ALLOWED_ORIGINS = new Set([
 	"https://blog.87651818.xyz",
@@ -86,13 +133,20 @@ async function postJson(url, key, body) {
 async function fetchUpstreamJson(path, payload, env, isXmuRoute = false) {
 	const body = JSON.stringify(payload);
 	if (isXmuRoute) {
-		if (env.XMU_BASE_URL !== XMU_BASE || path !== CHAT_PATH || !env.XMU_API_KEY) {
+		if (
+			env.XMU_BASE_URL !== XMU_BASE ||
+			path !== CHAT_PATH ||
+			!env.XMU_API_KEY
+		) {
 			throw new Error("Invalid campus configuration");
 		}
 		return postJson(XMU_BASE + CHAT_PATH, env.XMU_API_KEY, body);
 	}
-	if (env.UPSTREAM_BASE_URL !== OPENAI_BASE || !env.OPENAI_RELAY ||
-		(path !== CHAT_PATH && path !== IMAGE_PATH)) {
+	if (
+		env.UPSTREAM_BASE_URL !== OPENAI_BASE ||
+		!env.OPENAI_RELAY ||
+		(path !== CHAT_PATH && path !== IMAGE_PATH)
+	) {
 		throw new Error("Invalid OpenAI configuration");
 	}
 	const shard = Math.floor(Math.random() * 8);
@@ -110,15 +164,25 @@ async function fetchUpstreamJson(path, payload, env, isXmuRoute = false) {
 export class OpenAIRelayDO extends DurableObject {
 	async fetch(request) {
 		const { pathname, origin, search } = new URL(request.url);
-		if (request.method !== "POST" || origin !== "https://openai-relay.internal" ||
-			search || (pathname !== CHAT_PATH && pathname !== IMAGE_PATH)) {
+		if (
+			request.method !== "POST" ||
+			origin !== "https://openai-relay.internal" ||
+			search ||
+			(pathname !== CHAT_PATH && pathname !== IMAGE_PATH)
+		) {
 			return new Response(null, { status: 400 });
 		}
-		if (!this.env.UPSTREAM_API_KEY || this.env.UPSTREAM_BASE_URL !== OPENAI_BASE) {
+		if (
+			!this.env.UPSTREAM_API_KEY ||
+			this.env.UPSTREAM_BASE_URL !== OPENAI_BASE
+		) {
 			return new Response(null, { status: 503 });
 		}
-		const upstream = await postJson(OPENAI_BASE + pathname,
-			this.env.UPSTREAM_API_KEY, await request.text());
+		const upstream = await postJson(
+			OPENAI_BASE + pathname,
+			this.env.UPSTREAM_API_KEY,
+			await request.text(),
+		);
 		const headers = new Headers();
 		const ct = upstream.headers.get("Content-Type");
 		if (ct) headers.set("Content-Type", ct);
@@ -132,16 +196,29 @@ export class OpenAIRelayDO extends DurableObject {
 function safeFailure(status, raw) {
 	const code = raw?.code ?? raw?.type;
 	const message = typeof raw === "string" ? raw : raw?.message;
-	if (code === "unsupported_country_region_territory" ||
-		/country,\s*region,?\s*or territory not supported/i.test(message ?? "")) {
-		return { code: "unsupported_region", message: "模型服务暂不支持当前地区，无法完成请求。" };
+	if (
+		code === "unsupported_country_region_territory" ||
+		/country,\s*region,?\s*or territory not supported/i.test(message ?? "")
+	) {
+		return {
+			code: "unsupported_region",
+			message: "模型服务暂不支持当前地区，无法完成请求。",
+		};
 	}
 	if (code === "content_policy_violation") {
 		return { code, message: "模型未接受这次请求，请调整描述。" };
 	}
-	if (status === 401) return { code: "upstream_auth", message: "上游服务鉴权失败，请联系站长。" };
-	if (status === 429) return { code: "upstream_limit", message: "上游额度不足或请求过多，请稍后再试。" };
-	return { code: "upstream_error", message: `上游服务返回异常（HTTP ${status}）。` };
+	if (status === 401)
+		return { code: "upstream_auth", message: "上游服务鉴权失败，请联系站长。" };
+	if (status === 429)
+		return {
+			code: "upstream_limit",
+			message: "上游额度不足或请求过多，请稍后再试。",
+		};
+	return {
+		code: "upstream_error",
+		message: `上游服务返回异常（HTTP ${status}）。`,
+	};
 }
 
 async function readFailure(response) {
@@ -267,6 +344,16 @@ function jsonResponse(body, status, corsHeaders) {
 	});
 }
 
+// Advertise and validate against the same per-model Chat Completions options.
+function reasoningEfforts(id) {
+	if (id === "gpt-6.3-astra") return ["low", "medium", "high", "xhigh", "max"];
+	if (id === "gpt-6.2-sol") return ["low", "medium", "high", "xhigh"];
+	if (["gpt-5.4", "gpt-5.4-mini", "gpt-5.4-nano", "gpt-5.5"].includes(id)) {
+		return ["none", "low", "medium", "high", "xhigh"];
+	}
+	return [];
+}
+
 function parseAllowedModels(env) {
 	const raw = String(
 		env.ALLOWED_MODELS ||
@@ -284,7 +371,11 @@ function parseAllowedModels(env) {
 		).trim();
 		if (!id || seen.has(id)) continue;
 		seen.add(id);
-		models.push({ id, label: label || id });
+		models.push({
+			id,
+			label: label || id,
+			reasoning_efforts: reasoningEfforts(id),
+		});
 	}
 	if (models.length === 0) {
 		models.push({ id: "deepseek-chat", label: "DeepSeek V3" });
@@ -307,7 +398,8 @@ function getModelPrice(model, env) {
 		}
 	}
 	const merged = { ...DEFAULT_MODEL_PRICES_CNY, ...overrides };
-	const hit = merged[model] || merged.default || DEFAULT_MODEL_PRICES_CNY.default;
+	const hit =
+		merged[model] || merged.default || DEFAULT_MODEL_PRICES_CNY.default;
 	const input =
 		typeof hit.input === "number" && Number.isFinite(hit.input)
 			? hit.input
@@ -425,6 +517,23 @@ async function handleBalance(request, env, corsHeaders) {
 		);
 	}
 
+	if (isDollar(accessKey)) {
+		const r = await ledger(env).run("balance", { key: accessKey });
+		const valid = !r.error && r.enabled;
+		return jsonResponse(
+			{
+				...r,
+				ok: valid,
+				valid,
+				mode: "key",
+				models,
+				default_model: defaultModel,
+				error: valid ? undefined : r.error || "该密钥已停用。",
+			},
+			valid ? 200 : r.status || 403,
+			corsHeaders,
+		);
+	}
 	if (accessKey) {
 		const record = await readKeyRecord(env.DADA_KV, accessKey);
 		if (!record) {
@@ -441,7 +550,9 @@ async function handleBalance(request, env, corsHeaders) {
 				corsHeaders,
 			);
 		}
-		const remaining = roundCny(Math.max(0, record.budget_cny - record.used_cny));
+		const remaining = roundCny(
+			Math.max(0, record.budget_cny - record.used_cny),
+		);
 		if (!record.enabled) {
 			return jsonResponse(
 				{
@@ -578,11 +689,30 @@ async function handleChat(request, env, ctx, corsHeaders) {
 			.filter(Boolean),
 	);
 	const isXmuRoute = xmuModelSet.has(requestedModel);
+	const effort = body?.reasoning_effort;
+	if (
+		effort !== undefined &&
+		(isXmuRoute || !reasoningEfforts(requestedModel).includes(effort))
+	) {
+		return jsonResponse(
+			{ error: "当前模型不支持该思考强度，请恢复默认设置。" },
+			400,
+			corsHeaders,
+		);
+	}
 	const configured = isXmuRoute
-		? env.XMU_API_KEY && env.XMU_BASE_URL === XMU_BASE && !/^gpt-/i.test(requestedModel)
-		: env.UPSTREAM_API_KEY && env.UPSTREAM_BASE_URL === OPENAI_BASE && env.OPENAI_RELAY;
+		? env.XMU_API_KEY &&
+			env.XMU_BASE_URL === XMU_BASE &&
+			!/^gpt-/i.test(requestedModel)
+		: env.UPSTREAM_API_KEY &&
+			env.UPSTREAM_BASE_URL === OPENAI_BASE &&
+			env.OPENAI_RELAY;
 	if (!configured) {
-		return jsonResponse({ error: "模型服务配置异常，请联系站长。" }, 503, corsHeaders);
+		return jsonResponse(
+			{ error: "模型服务配置异常，请联系站长。" },
+			503,
+			corsHeaders,
+		);
 	}
 
 	const maxMessages = parseIntEnv(env.MAX_MESSAGES, 20, 1, 100);
@@ -596,14 +726,23 @@ async function handleChat(request, env, ctx, corsHeaders) {
 	const cleanedMessages = [];
 	for (const msg of body.messages) {
 		if (!msg || typeof msg !== "object") continue;
-		const role = msg.role === "assistant" ? "assistant" : msg.role === "user" ? "user" : null;
+		const role =
+			msg.role === "assistant"
+				? "assistant"
+				: msg.role === "user"
+					? "user"
+					: null;
 		if (!role) continue;
 		const content = typeof msg.content === "string" ? msg.content : "";
 		if (!content.trim()) continue;
 		cleanedMessages.push({ role, content });
 	}
 	if (cleanedMessages.length === 0) {
-		return jsonResponse({ error: "未检测到有效的对话内容。" }, 400, corsHeaders);
+		return jsonResponse(
+			{ error: "未检测到有效的对话内容。" },
+			400,
+			corsHeaders,
+		);
 	}
 
 	// 裁剪为最近 maxMessages 条，并校验总输入字符上限
@@ -622,7 +761,9 @@ async function handleChat(request, env, ctx, corsHeaders) {
 		);
 	}
 
-	const systemPrompt = String(env.SYSTEM_PROMPT || DEFAULT_SYSTEM_PROMPT).trim();
+	const systemPrompt = String(
+		env.SYSTEM_PROMPT || DEFAULT_SYSTEM_PROMPT,
+	).trim();
 	const upstreamMessages = systemPrompt
 		? [{ role: "system", content: systemPrompt }, ...trimmedMessages]
 		: trimmedMessages;
@@ -638,7 +779,32 @@ async function handleChat(request, env, ctx, corsHeaders) {
 	let freeKvKey = "";
 	let freeUsedHint = 0;
 
-	if (accessKey) {
+	let ticket;
+	let allowance;
+	if (isDollar(accessKey)) {
+		if (!isXmuRoute && !Object.hasOwn(prices, requestedModel))
+			return jsonResponse(
+				{ error: "此模型尚未设置美元费率。" },
+				400,
+				corsHeaders,
+			);
+		const nonce = crypto.randomUUID();
+		const check = await ledger(env).run(isXmuRoute ? "balance" : "open", {
+			key: accessKey,
+			ticket: nonce,
+		});
+		if (check.error || check.enabled === false)
+			return jsonResponse(
+				{ error: check.error || "密钥已停用。" },
+				check.status || 403,
+				corsHeaders,
+			);
+		if (!isXmuRoute) {
+			ticket = nonce;
+			allowance = check.remaining;
+			billingMode = "usd";
+		}
+	} else if (accessKey) {
 		billingMode = "key";
 		const record = await readKeyRecord(env.DADA_KV, accessKey);
 		if (!record) {
@@ -658,12 +824,16 @@ async function handleChat(request, env, ctx, corsHeaders) {
 		const remaining = record.budget_cny - record.used_cny;
 		if (remaining <= 0) {
 			return jsonResponse(
-				{ error: "当前密钥余额已用完（¥0.00），请联系站长充值或清除密钥切回免费模式。" },
+				{
+					error:
+						"当前密钥余额已用完（¥0.00），请联系站长充值或清除密钥切回免费模式。",
+				},
 				402,
 				corsHeaders,
 			);
 		}
-	} else {
+	}
+	if (billingMode === "free") {
 		const freeLimit = parseIntEnv(env.FREE_DAILY_LIMIT, 15, 0, 10_000);
 		const today = getBeijingDateString();
 		freeKvKey = `free:${today}:${ip}`;
@@ -672,7 +842,7 @@ async function handleChat(request, env, ctx, corsHeaders) {
 		if (freeUsedHint >= freeLimit) {
 			return jsonResponse(
 				{
-					error: `今日公益免费次数（${freeLimit} 次）已用完，请北京时间明日 00:00 后再来，或点击左下角输入专属密钥继续使用。`,
+					error: `今日免费次数（${freeLimit} 次）已用完，将在北京时间 00:00 重置。${isXmuRoute ? "校园模型使用每日免费次数。" : ""}`,
 				},
 				429,
 				corsHeaders,
@@ -680,370 +850,486 @@ async function handleChat(request, env, ctx, corsHeaders) {
 		}
 	}
 
-	// === 文生图分支（gpt-image-*）===
-	if (/^gpt-image-/i.test(requestedModel)) {
-		const lastUserMsg = [...trimmedMessages]
-			.reverse()
-			.find((m) => m.role === "user");
-		const imagePrompt = (lastUserMsg?.content || "").trim().slice(0, 4000);
-		if (!imagePrompt) {
+	let settlement;
+	const finish = (cost = 0, estimate = false) => {
+		if (!ticket) return Promise.resolve();
+		settlement ??= ledger(env)
+			.run("finish", { key: accessKey, ticket, cost, estimate })
+			.then((result) => {
+				if (result.error) throw new Error("Wallet unavailable");
+			});
+		return settlement;
+	};
+	if (!ticket) return generate();
+	try {
+		const res = await generate();
+		if (!res.ok) await finish();
+		return res;
+	} catch {
+		await finish();
+		return jsonResponse(
+			{ error: "请求未完成，请稍后重试。" },
+			503,
+			corsHeaders,
+		);
+	}
+
+	async function generate() {
+		// === 文生图分支（gpt-image-*）===
+		if (/^gpt-image-/i.test(requestedModel)) {
+			const lastUserMsg = [...trimmedMessages]
+				.reverse()
+				.find((m) => m.role === "user");
+			const imagePrompt = (lastUserMsg?.content || "").trim().slice(0, 4000);
+			if (!imagePrompt) {
+				return jsonResponse(
+					{ error: "请输入图片描述提示词。" },
+					400,
+					corsHeaders,
+				);
+			}
+			if (
+				ticket &&
+				allowance <
+					costNano(
+						requestedModel,
+						new TextEncoder().encode(imagePrompt).length,
+						1500,
+					)
+			) {
+				return jsonResponse(
+					{ error: "余额不足以生成图片，请充值后再试。" },
+					402,
+					corsHeaders,
+				);
+			}
+			const encoder = new TextEncoder();
+			const sseHeaders = {
+				"Content-Type": "text/event-stream; charset=utf-8",
+				"Cache-Control": "no-cache, no-transform",
+				Connection: "keep-alive",
+				"X-Accel-Buffering": "no",
+				...corsHeaders,
+			};
+
+			const imgStream = new ReadableStream({
+				async start(controller) {
+					const send = (obj) => {
+						controller.enqueue(
+							encoder.encode(`data: ${JSON.stringify(obj)}\n\n`),
+						);
+					};
+					try {
+						send({
+							choices: [
+								{
+									delta: {
+										reasoning_content:
+											"正在绘制 1024×1024 图像，预计需要 6~15 秒…",
+									},
+								},
+							],
+						});
+
+						const heartbeat = setInterval(() => {
+							try {
+								controller.enqueue(encoder.encode(": keepalive\n\n"));
+							} catch {
+								clearInterval(heartbeat);
+							}
+						}, 5000);
+						let imgRes;
+						try {
+							imgRes = await fetchUpstreamJson(
+								IMAGE_PATH,
+								{
+									model: requestedModel,
+									prompt: imagePrompt,
+									n: 1,
+									size: "1024x1024",
+									quality: "medium",
+									output_format: "webp",
+									output_compression: 85,
+								},
+								env,
+							);
+						} finally {
+							clearInterval(heartbeat);
+						}
+
+						if (!imgRes.ok) {
+							send({
+								error: {
+									...(await readFailure(imgRes)),
+									status: imgRes.status,
+								},
+							});
+							controller.close();
+							return;
+						}
+
+						const imgJson = await imgRes.json();
+						const b64 = imgJson?.data?.[0]?.b64_json;
+						if (
+							typeof b64 !== "string" ||
+							!b64.startsWith("UklGR") ||
+							(imgJson.output_format && imgJson.output_format !== "webp")
+						) {
+							send({ error: { message: "生图失败：上游未返回图片数据。" } });
+							controller.close();
+							return;
+						}
+
+						if (billingMode === "free") {
+							const p = settleFreeUsage(env.DADA_KV, freeKvKey, freeUsedHint);
+							ctx.waitUntil(p);
+							await p;
+						} else {
+							const inTok =
+								typeof imgJson?.usage?.input_tokens === "number"
+									? imgJson.usage.input_tokens
+									: estimateTokensFromText(imagePrompt);
+							const outTok =
+								typeof imgJson?.usage?.output_tokens === "number"
+									? imgJson.usage.output_tokens
+									: 1500;
+							const costCny = calculateCostCny(
+								inTok,
+								outTok,
+								requestedModel,
+								env,
+							);
+							const details = imgJson?.usage?.input_tokens_details;
+							const p = ticket
+								? finish(
+										costNano(
+											requestedModel,
+											inTok,
+											outTok,
+											details?.cached_tokens,
+										),
+										imgJson?.usage?.input_tokens == null ||
+											imgJson?.usage?.output_tokens == null,
+									)
+								: settleKeyUsage(env.DADA_KV, accessKey, costCny);
+							ctx.waitUntil(p);
+							await p;
+						}
+
+						send({
+							images: [`data:image/webp;base64,${b64}`],
+							choices: [
+								{
+									delta: {
+										content: "已为你生成图像（点击图片可放大预览或下载原图）：",
+									},
+								},
+							],
+						});
+						controller.enqueue(encoder.encode("data: [DONE]\n\n"));
+						controller.close();
+					} catch {
+						send({
+							error: {
+								code: "image_unavailable",
+								message: "生图请求失败，请稍后重试。",
+							},
+						});
+						controller.close();
+					} finally {
+						if (ticket) await finish();
+					}
+				},
+			});
+
+			return new Response(imgStream, { status: 200, headers: sseHeaders });
+		}
+
+		const basePayload = {
+			model: requestedModel,
+			messages: upstreamMessages,
+			stream: true,
+		};
+		if (effort !== undefined) basePayload.reasoning_effort = effort;
+		// 网页不指定输出长度，让上游自行分配思考和正文的预算。
+		// 仅在 API 调用方明确要求时传入单次生成上限。
+		const requestedTokens = body.max_completion_tokens ?? body.max_tokens;
+		if (Number.isSafeInteger(requestedTokens) && requestedTokens > 0) {
+			basePayload[isXmuRoute ? "max_tokens" : "max_completion_tokens"] =
+				requestedTokens;
+		}
+		if (
+			typeof body.temperature === "number" &&
+			Number.isFinite(body.temperature) &&
+			body.temperature >= 0 &&
+			body.temperature <= 2
+		) {
+			basePayload.temperature = body.temperature;
+		}
+
+		if (ticket) {
+			// Reserve enough for the UTF-8 upper estimate, then cap generation only when the card requires it.
+			const upperBound =
+				new TextEncoder().encode(JSON.stringify(upstreamMessages)).length + 64;
+			const headroom = allowance - costNano(requestedModel, upperBound, 0);
+			const tokenCost =
+				costNano(requestedModel, upperBound, 1) -
+				costNano(requestedModel, upperBound, 0);
+			const affordable = Math.floor(headroom / tokenCost);
+			if (affordable < 16)
+				return jsonResponse(
+					{ error: "余额不足以处理本次输入，请缩短对话或充值。" },
+					402,
+					corsHeaders,
+				);
+			if (affordable < (requestedModel === "gpt-4.1-mini" ? 16384 : 128000))
+				basePayload.max_completion_tokens = Math.min(
+					basePayload.max_completion_tokens ?? Infinity,
+					affordable,
+				);
+		}
+		const doUpstreamFetch = (includeUsage, payloadOverride = basePayload) => {
+			const payload = includeUsage
+				? { ...payloadOverride, stream_options: { include_usage: true } }
+				: payloadOverride;
+			return fetchUpstreamJson(CHAT_PATH, payload, env, isXmuRoute);
+		};
+
+		let upstreamRes;
+		try {
+			upstreamRes = await doUpstreamFetch(true);
+			// 部分 OpenAI 兼容中转不支持 stream_options，或新模型要求 max_completion_tokens，自动降级重试一次
+			if (upstreamRes.status === 400) {
+				const cloneText = await upstreamRes.clone().text();
+				let nextPayload = basePayload;
+				let includeUsage = true;
+				let shouldRetry = false;
+				if (/stream_options|include_usage/i.test(cloneText)) {
+					includeUsage = false;
+					shouldRetry = true;
+				}
+				if (
+					/max_completion_tokens/i.test(cloneText) &&
+					"max_tokens" in nextPayload
+				) {
+					const { max_tokens, ...rest } = nextPayload;
+					nextPayload = { ...rest, max_completion_tokens: max_tokens };
+					shouldRetry = true;
+				}
+				if (shouldRetry) {
+					upstreamRes = await doUpstreamFetch(includeUsage, nextPayload);
+				}
+			}
+		} catch {
 			return jsonResponse(
-				{ error: "请输入图片描述提示词。" },
-				400,
+				{
+					error: isXmuRoute
+						? "厦大校内节点当前离线（站长校内电脑未开机或未连校园网），请在输入框下方切换为 GPT-5.4 mini 等云端模型继续对话。"
+						: "无法连接上游 AI 服务，请稍后重试。",
+				},
+				502,
 				corsHeaders,
 			);
 		}
+
+		if (!upstreamRes.ok || !upstreamRes.body) {
+			if (
+				isXmuRoute &&
+				(upstreamRes.status === 502 ||
+					upstreamRes.status === 503 ||
+					upstreamRes.status === 504 ||
+					(upstreamRes.status >= 521 && upstreamRes.status <= 530))
+			) {
+				return jsonResponse(
+					{
+						error:
+							"厦大校内节点当前离线（站长校内电脑未开机或未连校园网），请在输入框下方切换为 GPT-5.4 mini 等云端模型继续对话。",
+					},
+					503,
+					corsHeaders,
+				);
+			}
+			const { code, message } = await readFailure(upstreamRes);
+			return jsonResponse(
+				{ error: message, code },
+				upstreamRes.status >= 400 ? upstreamRes.status : 502,
+				corsHeaders,
+			);
+		}
+
+		// === SSE 透传 + 精准 usage 统计 + 断流防逃单 ===
+		const decoder = new TextDecoder("utf-8");
+		let sseBuffer = "";
+		let outputChars = 0;
+		let usagePromptTokens = null;
+		let cached = 0;
+		let usageCompletionTokens = null;
+		let settlePromise = null;
+
 		const encoder = new TextEncoder();
-		const sseHeaders = {
-			"Content-Type": "text/event-stream; charset=utf-8",
-			"Cache-Control": "no-cache, no-transform",
-			Connection: "keep-alive",
-			"X-Accel-Buffering": "no",
-			...corsHeaders,
+		let streamFailed = false;
+		let seenDone = false;
+		const parseSseLine = (rawLine, controller) => {
+			if (streamFailed || seenDone) return;
+			const line = rawLine.trim();
+			// 长时间推理时保留上游的 SSE 保活信号，不回传注释原文。
+			if (line.startsWith(":")) {
+				controller.enqueue(encoder.encode(": keepalive\n\n"));
+				return true;
+			}
+			if (!line.startsWith("data:")) return;
+			const dataStr = line.slice(5).trim();
+			if (!dataStr) return;
+			if (dataStr === "[DONE]") {
+				seenDone = true;
+				return;
+			}
+			try {
+				const parsed = JSON.parse(dataStr);
+				if (parsed.error) {
+					const error = safeFailure(
+						Number(parsed.error?.status) || 502,
+						parsed.error,
+					);
+					controller.enqueue(
+						encoder.encode(`data: ${JSON.stringify({ error })}\n\n`),
+					);
+					streamFailed = true;
+					return;
+				}
+				if (!Array.isArray(parsed.choices) && !parsed.usage) return;
+				if (parsed?.usage && typeof parsed.usage === "object") {
+					if (typeof parsed.usage.prompt_tokens === "number") {
+						usagePromptTokens = parsed.usage.prompt_tokens;
+						cached = parsed.usage.prompt_tokens_details?.cached_tokens ?? 0;
+					}
+					if (typeof parsed.usage.completion_tokens === "number") {
+						usageCompletionTokens = parsed.usage.completion_tokens;
+					}
+				}
+				const delta = parsed?.choices?.[0]?.delta;
+				if (delta) {
+					if (typeof delta.content === "string")
+						outputChars += delta.content.length;
+					if (typeof delta.reasoning_content === "string") {
+						outputChars += delta.reasoning_content.length;
+					}
+				}
+				controller.enqueue(encoder.encode(`data: ${dataStr}\n\n`));
+				return true;
+			} catch {
+				// 非 JSON 数据不直接发送给访客。
+			}
 		};
 
-		const imgStream = new ReadableStream({
-			async start(controller) {
-				const send = (obj) => {
-					controller.enqueue(encoder.encode(`data: ${JSON.stringify(obj)}\n\n`));
-				};
+		const settleBilling = () => {
+			if (settlePromise) return settlePromise;
+			if (streamFailed && !outputChars && !usageCompletionTokens)
+				return finish();
+
+			if (billingMode === "free") {
+				if (outputChars > 0 || (usageCompletionTokens ?? 0) > 0) {
+					settlePromise = settleFreeUsage(env.DADA_KV, freeKvKey, freeUsedHint);
+					ctx.waitUntil(settlePromise);
+				} else {
+					settlePromise = Promise.resolve();
+				}
+				return settlePromise;
+			}
+
+			// 专属密钥模式：优先采用上游真实 usage，否则按字符保守折算
+			const promptTokens =
+				usagePromptTokens !== null
+					? usagePromptTokens
+					: estimateTokensFromText("a".repeat(inputCharsWithSystem));
+			const completionTokens =
+				usageCompletionTokens !== null
+					? usageCompletionTokens
+					: outputChars > 0
+						? estimateTokensFromText("字".repeat(outputChars))
+						: 0;
+
+			const costCny = calculateCostCny(
+				promptTokens,
+				completionTokens,
+				requestedModel,
+				env,
+			);
+			settlePromise = ticket
+				? finish(
+						costNano(requestedModel, promptTokens, completionTokens, cached),
+						usagePromptTokens === null || usageCompletionTokens === null,
+					)
+				: settleKeyUsage(env.DADA_KV, accessKey, costCny);
+			ctx.waitUntil(settlePromise);
+			return settlePromise;
+		};
+
+		const reader = upstreamRes.body.getReader();
+		const stream = new ReadableStream({
+			async pull(controller) {
 				try {
-					send({
-						choices: [
-							{
-								delta: {
-									reasoning_content: "正在绘制 1024×1024 图像，预计需要 6~15 秒…",
-								},
-							},
-						],
-					});
-
-					const heartbeat = setInterval(() => {
-						try {
-							controller.enqueue(encoder.encode(": keepalive\n\n"));
-						} catch {
-							clearInterval(heartbeat);
+					// HTTP 分块可能截断一行甚至单个汉字，读到完整事件再结束本轮 pull。
+					while (!seenDone && !streamFailed) {
+						const { done, value } = await reader.read();
+						sseBuffer += decoder.decode(value, { stream: !done });
+						const lines = sseBuffer.split(/\r?\n/);
+						sseBuffer = done ? "" : (lines.pop() ?? "");
+						let emitted = false;
+						for (const line of lines) {
+							if (parseSseLine(line, controller)) emitted = true;
 						}
-					}, 5000);
-					let imgRes;
-					try {
-						imgRes = await fetchUpstreamJson(
-							IMAGE_PATH,
-							{
-								model: requestedModel,
-								prompt: imagePrompt,
-								n: 1,
-								size: "1024x1024",
-								quality: "medium",
-								output_format: "webp",
-								output_compression: 85,
-							},
-							env,
+						if (done) break;
+						if (seenDone || streamFailed) void reader.cancel().catch(() => {});
+						else if (emitted) return;
+					}
+					if (!seenDone && !streamFailed) {
+						streamFailed = true;
+						controller.enqueue(
+							encoder.encode(
+								'data: {"error":{"message":"回复中断，请稍后重试。"}}\n\n',
+							),
 						);
-					} finally {
-						clearInterval(heartbeat);
 					}
-
-					if (!imgRes.ok) {
-						send({ error: { ...await readFailure(imgRes), status: imgRes.status } });
-						controller.close();
-						return;
-					}
-
-					const imgJson = await imgRes.json();
-					const b64 = imgJson?.data?.[0]?.b64_json;
-					if (typeof b64 !== "string" || !b64.startsWith("UklGR") ||
-						(imgJson.output_format && imgJson.output_format !== "webp")) {
-						send({ error: { message: "生图失败：上游未返回图片数据。" } });
-						controller.close();
-						return;
-					}
-
-					if (billingMode === "free") {
-						const p = settleFreeUsage(env.DADA_KV, freeKvKey, freeUsedHint);
-						ctx.waitUntil(p);
-						await p;
-					} else {
-						const inTok =
-							typeof imgJson?.usage?.input_tokens === "number"
-								? imgJson.usage.input_tokens
-								: estimateTokensFromText(imagePrompt);
-						const outTok =
-							typeof imgJson?.usage?.output_tokens === "number"
-								? imgJson.usage.output_tokens
-								: 1500;
-						const costCny = calculateCostCny(
-							inTok,
-							outTok,
-							requestedModel,
-							env,
-						);
-						const p = settleKeyUsage(env.DADA_KV, accessKey, costCny);
-						ctx.waitUntil(p);
-						await p;
-					}
-
-					send({
-						images: [`data:image/webp;base64,${b64}`],
-						choices: [
-							{
-								delta: {
-									content: "已为你生成图像（点击图片可放大预览或下载原图）：",
-								},
-							},
-						],
-					});
-					controller.enqueue(encoder.encode("data: [DONE]\n\n"));
+					await settleBilling();
+					if (seenDone) controller.enqueue(encoder.encode("data: [DONE]\n\n"));
 					controller.close();
 				} catch {
-					send({ error: { code: "image_unavailable", message: "生图请求失败，请稍后重试。" } });
-					controller.close();
+					streamFailed = true;
+					await settleBilling();
+					controller.error(new Error("Upstream stream interrupted"));
+				}
+			},
+			async cancel(reason) {
+				// 客户端点击「停止生成」或关闭标签页时仍结算已消耗额度
+				void settleBilling();
+				try {
+					await reader.cancel(reason);
+				} catch {
+					// ignore cancel error
 				}
 			},
 		});
 
-		return new Response(imgStream, { status: 200, headers: sseHeaders });
-	}
-
-	const basePayload = {
-		model: requestedModel,
-		messages: upstreamMessages,
-		stream: true,
-	};
-	// 网页不指定输出长度，让上游自行分配思考和正文的预算。
-	// 仅在 API 调用方明确要求时传入单次生成上限。
-	const requestedTokens = body.max_completion_tokens ?? body.max_tokens;
-	if (Number.isSafeInteger(requestedTokens) && requestedTokens > 0) {
-		basePayload[isXmuRoute ? "max_tokens" : "max_completion_tokens"] = requestedTokens;
-	}
-	if (
-		typeof body.temperature === "number" &&
-		Number.isFinite(body.temperature) &&
-		body.temperature >= 0 &&
-		body.temperature <= 2
-	) {
-		basePayload.temperature = body.temperature;
-	}
-
-	const doUpstreamFetch = (includeUsage, payloadOverride = basePayload) => {
-		const payload = includeUsage
-			? { ...payloadOverride, stream_options: { include_usage: true } }
-			: payloadOverride;
-		return fetchUpstreamJson(CHAT_PATH, payload, env, isXmuRoute);
-	};
-
-	let upstreamRes;
-	try {
-		upstreamRes = await doUpstreamFetch(true);
-		// 部分 OpenAI 兼容中转不支持 stream_options，或新模型要求 max_completion_tokens，自动降级重试一次
-		if (upstreamRes.status === 400) {
-			const cloneText = await upstreamRes.clone().text();
-			let nextPayload = basePayload;
-			let includeUsage = true;
-			let shouldRetry = false;
-			if (/stream_options|include_usage/i.test(cloneText)) {
-				includeUsage = false;
-				shouldRetry = true;
-			}
-			if (/max_completion_tokens/i.test(cloneText) && "max_tokens" in nextPayload) {
-				const { max_tokens, ...rest } = nextPayload;
-				nextPayload = { ...rest, max_completion_tokens: max_tokens };
-				shouldRetry = true;
-			}
-			if (shouldRetry) {
-				upstreamRes = await doUpstreamFetch(includeUsage, nextPayload);
-			}
-		}
-	} catch {
-		return jsonResponse(
-			{
-				error: isXmuRoute
-					? "厦大校内节点当前离线（站长校内电脑未开机或未连校园网），请在输入框下方切换为 GPT-5.4 mini 等云端模型继续对话。"
-					: "无法连接上游 AI 服务，请稍后重试。",
+		return new Response(stream, {
+			status: 200,
+			headers: {
+				"Content-Type": "text/event-stream; charset=utf-8",
+				"Cache-Control": "no-cache, no-transform",
+				Connection: "keep-alive",
+				"X-Accel-Buffering": "no",
+				"X-Dada-Edge-Colo": String(request.cf?.colo || "unknown"),
+				"X-Dada-Upstream-Ray": String(
+					upstreamRes.headers.get("X-Upstream-Cf-Ray") ||
+						upstreamRes.headers.get("cf-ray") ||
+						"",
+				),
+				"Access-Control-Expose-Headers":
+					"X-Dada-Edge-Colo, X-Dada-Upstream-Ray",
+				...corsHeaders,
 			},
-			502,
-			corsHeaders,
-		);
+		});
 	}
-
-	if (!upstreamRes.ok || !upstreamRes.body) {
-		if (
-			isXmuRoute &&
-			(upstreamRes.status === 502 ||
-				upstreamRes.status === 503 ||
-				upstreamRes.status === 504 ||
-				(upstreamRes.status >= 521 && upstreamRes.status <= 530))
-		) {
-			return jsonResponse(
-				{
-					error:
-						"厦大校内节点当前离线（站长校内电脑未开机或未连校园网），请在输入框下方切换为 GPT-5.4 mini 等云端模型继续对话。",
-				},
-				503,
-				corsHeaders,
-			);
-		}
-		const { code, message } = await readFailure(upstreamRes);
-		return jsonResponse(
-			{ error: message, code },
-			upstreamRes.status >= 400 ? upstreamRes.status : 502,
-			corsHeaders,
-		);
-	}
-
-	// === SSE 透传 + 精准 usage 统计 + 断流防逃单 ===
-	const decoder = new TextDecoder("utf-8");
-	let sseBuffer = "";
-	let outputChars = 0;
-	let usagePromptTokens = null;
-	let usageCompletionTokens = null;
-	let settlePromise = null;
-
-	const encoder = new TextEncoder();
-	let streamFailed = false;
-	let seenDone = false;
-	const parseSseLine = (rawLine, controller) => {
-		if (streamFailed || seenDone) return;
-		const line = rawLine.trim();
-		// 长时间推理时保留上游的 SSE 保活信号，不回传注释原文。
-		if (line.startsWith(":")) {
-			controller.enqueue(encoder.encode(": keepalive\n\n"));
-			return true;
-		}
-		if (!line.startsWith("data:")) return;
-		const dataStr = line.slice(5).trim();
-		if (!dataStr) return;
-		if (dataStr === "[DONE]") {
-			seenDone = true;
-			return;
-		}
-		try {
-			const parsed = JSON.parse(dataStr);
-			if (parsed.error) {
-				const error = safeFailure(Number(parsed.error?.status) || 502, parsed.error);
-				controller.enqueue(encoder.encode(`data: ${JSON.stringify({ error })}\n\n`));
-				streamFailed = true;
-				return;
-			}
-			if (!Array.isArray(parsed.choices) && !parsed.usage) return;
-			if (parsed?.usage && typeof parsed.usage === "object") {
-				if (typeof parsed.usage.prompt_tokens === "number") {
-					usagePromptTokens = parsed.usage.prompt_tokens;
-				}
-				if (typeof parsed.usage.completion_tokens === "number") {
-					usageCompletionTokens = parsed.usage.completion_tokens;
-				}
-			}
-			const delta = parsed?.choices?.[0]?.delta;
-			if (delta) {
-				if (typeof delta.content === "string") outputChars += delta.content.length;
-				if (typeof delta.reasoning_content === "string") {
-					outputChars += delta.reasoning_content.length;
-				}
-			}
-			controller.enqueue(encoder.encode(`data: ${dataStr}\n\n`));
-			return true;
-		} catch {
-			// 非 JSON 数据不直接发送给访客。
-		}
-	};
-
-	const settleBilling = () => {
-		if (settlePromise) return settlePromise;
-		if (streamFailed && !outputChars && !usageCompletionTokens) return Promise.resolve();
-
-		if (billingMode === "free") {
-			if (outputChars > 0 || (usageCompletionTokens ?? 0) > 0) {
-				settlePromise = settleFreeUsage(env.DADA_KV, freeKvKey, freeUsedHint);
-				ctx.waitUntil(settlePromise);
-			} else {
-				settlePromise = Promise.resolve();
-			}
-			return settlePromise;
-		}
-
-		// 专属密钥模式：优先采用上游真实 usage，否则按字符保守折算
-		const promptTokens =
-			usagePromptTokens !== null
-				? usagePromptTokens
-				: estimateTokensFromText("a".repeat(inputCharsWithSystem));
-		const completionTokens =
-			usageCompletionTokens !== null
-				? usageCompletionTokens
-				: outputChars > 0
-					? estimateTokensFromText("字".repeat(outputChars))
-					: 0;
-
-		const costCny = calculateCostCny(
-			promptTokens,
-			completionTokens,
-			requestedModel,
-			env,
-		);
-		settlePromise = settleKeyUsage(env.DADA_KV, accessKey, costCny);
-		ctx.waitUntil(settlePromise);
-		return settlePromise;
-	};
-
-	const reader = upstreamRes.body.getReader();
-	const stream = new ReadableStream({
-		async pull(controller) {
-			try {
-				// HTTP 分块可能截断一行甚至单个汉字，读到完整事件再结束本轮 pull。
-				while (!seenDone && !streamFailed) {
-					const { done, value } = await reader.read();
-					sseBuffer += decoder.decode(value, { stream: !done });
-					const lines = sseBuffer.split(/\r?\n/);
-					sseBuffer = done ? "" : (lines.pop() ?? "");
-					let emitted = false;
-					for (const line of lines) {
-						if (parseSseLine(line, controller)) emitted = true;
-					}
-					if (done) break;
-					if (seenDone || streamFailed) void reader.cancel().catch(() => {});
-					else if (emitted) return;
-				}
-				if (!seenDone && !streamFailed) {
-					streamFailed = true;
-					controller.enqueue(encoder.encode('data: {"error":{"message":"回复中断，请稍后重试。"}}\n\n'));
-				}
-				await settleBilling();
-				if (seenDone) controller.enqueue(encoder.encode("data: [DONE]\n\n"));
-				controller.close();
-			} catch {
-				streamFailed = true;
-				await settleBilling();
-				controller.error(new Error("Upstream stream interrupted"));
-			}
-		},
-		async cancel(reason) {
-			// 客户端点击「停止生成」或关闭标签页时仍结算已消耗额度
-			void settleBilling();
-			try {
-				await reader.cancel(reason);
-			} catch {
-				// ignore cancel error
-			}
-		},
-	});
-
-	return new Response(stream, {
-		status: 200,
-		headers: {
-			"Content-Type": "text/event-stream; charset=utf-8",
-			"Cache-Control": "no-cache, no-transform",
-			Connection: "keep-alive",
-			"X-Accel-Buffering": "no",
-			"X-Dada-Edge-Colo": String(request.cf?.colo || "unknown"),
-			"X-Dada-Upstream-Ray": String(
-				upstreamRes.headers.get("X-Upstream-Cf-Ray") ||
-					upstreamRes.headers.get("cf-ray") ||
-					"",
-			),
-			"Access-Control-Expose-Headers": "X-Dada-Edge-Colo, X-Dada-Upstream-Ray",
-			...corsHeaders,
-		},
-	});
 }
 
 async function handleAdminKeys(request, env, url, corsHeaders) {
@@ -1087,7 +1373,9 @@ async function handleAdminKeys(request, env, url, corsHeaders) {
 					ok: true,
 					key: singleKey,
 					...record,
-					remaining_cny: roundCny(Math.max(0, record.budget_cny - record.used_cny)),
+					remaining_cny: roundCny(
+						Math.max(0, record.budget_cny - record.used_cny),
+					),
 				},
 				200,
 				corsHeaders,
@@ -1123,7 +1411,11 @@ async function handleAdminKeys(request, env, url, corsHeaders) {
 		try {
 			body = await request.json();
 		} catch {
-			return jsonResponse({ ok: false, error: "请求体不是有效 JSON。" }, 400, corsHeaders);
+			return jsonResponse(
+				{ ok: false, error: "请求体不是有效 JSON。" },
+				400,
+				corsHeaders,
+			);
 		}
 
 		const budgetCny = Number(body.budget_cny);
@@ -1135,7 +1427,8 @@ async function handleAdminKeys(request, env, url, corsHeaders) {
 			);
 		}
 		const count = parseIntEnv(body.count, 1, 1, 50);
-		const note = typeof body.note === "string" ? body.note.trim().slice(0, 120) : "";
+		const note =
+			typeof body.note === "string" ? body.note.trim().slice(0, 120) : "";
 		const customKey =
 			count === 1 && typeof body.key === "string" && body.key.trim()
 				? normalizeAccessKey(body.key)
@@ -1196,11 +1489,19 @@ async function handleAdminKeys(request, env, url, corsHeaders) {
 		try {
 			body = await request.json();
 		} catch {
-			return jsonResponse({ ok: false, error: "请求体不是有效 JSON。" }, 400, corsHeaders);
+			return jsonResponse(
+				{ ok: false, error: "请求体不是有效 JSON。" },
+				400,
+				corsHeaders,
+			);
 		}
 		const targetKey = normalizeAccessKey(body.key);
 		if (!targetKey) {
-			return jsonResponse({ ok: false, error: "缺少 key 字段。" }, 400, corsHeaders);
+			return jsonResponse(
+				{ ok: false, error: "缺少 key 字段。" },
+				400,
+				corsHeaders,
+			);
 		}
 		const existing = await readKeyRecord(env.DADA_KV, targetKey);
 		if (!existing) {
@@ -1253,12 +1554,17 @@ async function handleAdminKeys(request, env, url, corsHeaders) {
 		);
 	}
 
-	return jsonResponse({ ok: false, error: "不支持的请求方法。" }, 405, corsHeaders);
+	return jsonResponse(
+		{ ok: false, error: "不支持的请求方法。" },
+		405,
+		corsHeaders,
+	);
 }
 
 export default {
 	async fetch(request, env, ctx) {
 		const url = new URL(request.url);
+		if (url.pathname === "/api/admin/usd") return handleDollars(request, env);
 		const origin = request.headers.get("Origin") || "";
 		const originAllowed = isOriginAllowed(origin, env);
 		const corsHeaders = buildCorsHeaders(origin, originAllowed);
@@ -1311,10 +1617,6 @@ export default {
 			return handleChat(request, env, ctx, corsHeaders);
 		}
 
-		return jsonResponse(
-			{ ok: false, error: "接口不存在。" },
-			404,
-			corsHeaders,
-		);
+		return jsonResponse({ ok: false, error: "接口不存在。" }, 404, corsHeaders);
 	},
 };

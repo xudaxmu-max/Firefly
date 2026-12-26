@@ -23,10 +23,22 @@ export interface DadaSession {
 	updatedAt: number;
 }
 
+export const effortLabels = {
+	none: "关闭",
+	low: "低",
+	medium: "中",
+	high: "高",
+	xhigh: "极高",
+	max: "最高",
+} as const;
+
+export type ReasoningEffort = keyof typeof effortLabels;
+
 export interface DadaModelOption {
 	id: string;
 	label: string;
 	description?: string;
+	efforts?: ReasoningEffort[];
 }
 
 export interface DadaBalanceInfo {
@@ -36,6 +48,9 @@ export interface DadaBalanceInfo {
 	freeLimit?: number;
 	freeUsed?: number;
 	freeRemaining?: number;
+	budgetUsd?: number;
+	usedUsd?: number;
+	remainingUsd?: number;
 	budgetCny?: number;
 	usedCny?: number;
 	remainingCny?: number;

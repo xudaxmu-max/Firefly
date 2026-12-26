@@ -1,5 +1,5 @@
 <script lang="ts">
-import { onMount, tick } from "svelte";
+import { onMount, type Snippet, tick } from "svelte";
 import { fetchBalance, streamChat } from "./api";
 import {
 	DEFAULT_FREE_DAILY_LIMIT,
@@ -8,6 +8,7 @@ import {
 } from "./config";
 import { inlineResults } from "./inlinePreview";
 import KeyQuotaModal from "./KeyQuotaModal.svelte";
+import ModelPicker from "./ModelPicker.svelte";
 import { preloadKatex, renderCodeBlock, renderMarkdown } from "./markdown";
 import {
 	createEmptySession,
@@ -30,7 +31,10 @@ import type {
 	DadaMessage,
 	DadaModelOption,
 	DadaSession,
+	ReasoningEffort,
 } from "./types";
+
+let { children }: { children?: Snippet } = $props();
 
 let sessions = $state<DadaSession[]>([]);
 let activeSessionId = $state("");
@@ -42,6 +46,13 @@ let mobileDrawerOpen = $state(false);
 
 let models = $state<DadaModelOption[]>(FALLBACK_MODELS);
 let selectedModel = $state(FALLBACK_MODELS[0].id);
+let preferences = $state<Record<string, ReasoningEffort | undefined>>({});
+const effort = $derived.by(() => {
+	const v = preferences[selectedModel];
+	return v && models.find((m) => m.id === selectedModel)?.efforts?.includes(v)
+		? v
+		: undefined;
+});
 let accessKey = $state("");
 let balance = $state<DadaBalanceInfo | null>(null);
 let balanceLoading = $state(false);
@@ -101,13 +112,23 @@ const isEmptyConversation = $derived(activeMessages.length === 0);
 
 const quotaSummary = $derived.by(() => {
 	if (accessKey && balance?.mode === "key" && balance?.valid) {
-		const rem = Math.max(0, balance.remainingCny ?? 0);
+		const rem = Math.max(0, balance.remainingUsd ?? balance.remainingCny ?? 0);
+		const symbol = balance.remainingUsd !== undefined ? "$" : "¥";
 		return {
-			badge: `¥${rem.toFixed(4).replace(/(\.\d{2})\d*?0+$/, "$1")}`,
-			label: `余额 ¥${rem.toFixed(4).replace(/(\.\d{2})\d*?0+$/, "$1")}`,
+			badge: `${symbol}${rem.toFixed(4).replace(/(\.\d{2})\d*?0+$/, "$1")}`,
+			label: `余额 ${symbol}${rem.toFixed(4).replace(/(\.\d{2})\d*?0+$/, "$1")}`,
 			modeText: "专属密钥",
 			isKey: true,
 		};
+	}
+	if (
+		!balance ||
+		balance.error ||
+		balance.unconfigured ||
+		(accessKey && !balance.valid)
+	) {
+		const text = balanceLoading ? "查询中…" : "额度待查询";
+		return { badge: text, label: text, modeText: "", isKey: false };
 	}
 	const limit = balance?.freeLimit ?? DEFAULT_FREE_DAILY_LIMIT;
 	const rem = balance?.freeRemaining ?? limit;
@@ -532,6 +553,7 @@ async function sendPrompt(overrideText?: string) {
 	try {
 		const finish = await streamChat({
 			messages: historyPayload,
+			reasoningEffort: effort,
 			model: selectedModel,
 			accessKey,
 			signal: controller.signal,
@@ -693,9 +715,13 @@ async function handleMessagesClick(event: MouseEvent) {
 	}
 }
 
-function handleModelChange(event: Event) {
-	const select = event.currentTarget as HTMLSelectElement;
-	selectedModel = select.value;
+function openQuota() {
+	mobileDrawerOpen = false;
+	modalOpen = true;
+	if (!balanceLoading) void refreshBalance();
+}
+function handleModelChange(id: string) {
+	selectedModel = id;
 	saveSelectedModel(selectedModel);
 }
 
@@ -767,8 +793,6 @@ onMount(() => {
 			<path d="m6.5 9 5.5 5.5L17.5 9"/>
 		{:else if name === "plus"}
 			<path d="M12 4v16M4 12h16"/>
-		{:else if name === "home"}
-			<path d="m3 10 9-7.25L21 10v9a2 2 0 0 1-2 2h-4v-7H9v7H5a2 2 0 0 1-2-2z"/>
 		{:else if name === "key"}
 			<circle cx="8" cy="15.5" r="4.5"/><path d="m11.2 12.3 9-9M17.5 6l3.5 3.5M14.5 9l2.5 2.5"/>
 		{:else if name === "settings"}
@@ -808,7 +832,7 @@ onMount(() => {
 	>
 		<div class="dada-sidebar-inner">
 			<div class="dada-sidebar-top">
-				<a class="dada-brand" href="/" data-no-swup title="返回博客" aria-label="哒哒，返回博客">
+				<a class="dada-brand" href="/" data-no-swup title="首页" aria-label="哒哒首页">
 					<svg aria-hidden="true" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round">
 						<path d="M4 13a9 9 0 0 1 9-9h6a9 9 0 0 1 9 9v3a9 9 0 0 1-9 9h-6l-7 4 1-7a9 9 0 0 1-3-6z"/>
 						<path d="M12 13v3m8-3v3" stroke-width="3" stroke-linecap="round"/>
@@ -916,10 +940,7 @@ onMount(() => {
 			</nav>
 
 			<div class="dada-sidebar-footer">
-				<a class="dada-nav-btn dada-blog" href="/" data-no-swup>
-					{@render icon("home")}返回博客
-				</a>
-				<button type="button" class="dada-quota-card" onclick={() => { modalOpen = true; mobileDrawerOpen = false; }}>
+				<button type="button" class="dada-quota-card" onclick={openQuota}>
 					<span class="dada-quota-icon">{@render icon("key")}</span>
 					<span class="dada-quota-meta">
 						<span>密钥与额度</span>
@@ -937,7 +958,7 @@ onMount(() => {
 				{@render icon("sidebar")}
 			</button>
 			<span class="dada-topbar-title">哒哒</span>
-			<button type="button" class="dada-topbar-quota" onclick={() => { modalOpen = true; }}>
+			<button type="button" class="dada-topbar-quota" onclick={openQuota}>
 				{quotaSummary.badge}
 			</button>
 			<button type="button" class="dada-icon-btn dada-topbar-new" title="新聊天" aria-label="开始新聊天" onclick={startNewChat}>
@@ -945,6 +966,7 @@ onMount(() => {
 			</button>
 		</div>
 
+		<div class="dada-site-nav">{@render children?.()}</div>
 		{#if isEmptyConversation}
 			<div class="dada-empty-stage">
 				<div class="dada-empty-inner">
@@ -1108,7 +1130,6 @@ onMount(() => {
 		}}
 		onApplyKey={handleApplyKey}
 		onClearKey={handleClearKey}
-		onRefresh={() => void refreshBalance()}
 	/>
 
 	<dialog class="dada-copy-dialog" bind:this={copyDialog} aria-labelledby="dada-copy-title" onclose={() => { copyArea.value = ""; }}>
@@ -1195,16 +1216,7 @@ onMount(() => {
 			<button class="dada-icon-btn dada-attach" type="button" aria-label="选择 Python 或 HTML 文件在本地预览" title="本地预览 Python 或 HTML 文件" disabled={isGenerating} onclick={() => filePicker.click()}>
 				{@render icon("plus")}
 			</button>
-			<div class="dada-model-wrap">
-				<span aria-hidden="true">{currentModelLabel(selectedModel)}</span>
-				{@render icon("chevron")}
-				<select class="dada-model-select" aria-label="选择模型" value={selectedModel} onchange={handleModelChange}>
-					{#each models as m (m.id)}
-						<option value={m.id}>{m.label}</option>
-					{/each}
-				</select>
-			</div>
-
+			<ModelPicker {models} selected={selectedModel} defaultId={balance?.defaultModel ?? models[0]?.id} {effort} onSelect={handleModelChange} onEffort={(v)=>{preferences[selectedModel]=v}} />
 			{#if isGenerating}
 				<button
 					type="button"
@@ -1402,6 +1414,8 @@ onMount(() => {
 		gap: .5em;
 		padding: max(.55em, env(safe-area-inset-top)) .85em .55em;
 	}
+	.dada-site-nav {flex:none;padding:clamp(12px,1.5vw,22px) 0 10px;}
+	@media(max-width:859px){.dada-site-nav{padding:0 0 6px;}}
 	.dada-topbar-title { font-weight: 600; font-size: 1.03em; }
 	.dada-topbar-quota { margin-left: auto; font-size: .82em; color: var(--dada-text-muted); padding: .62em; }
 	@media (min-width: 860px) {
@@ -2024,36 +2038,6 @@ onMount(() => {
 		gap: .7em;
 	}
 	.dada-attach { margin-right: auto; border-radius: 50%; }
-	.dada-model-wrap {
-		position: relative;
-		display: flex;
-		align-items: center;
-		gap: .26em;
-		padding: .45em .5em;
-		font-size: .91em;
-		font-weight: 500;
-		min-width: 0;
-		border-radius: .85em;
-	}
-	.dada-model-wrap:hover { background: rgb(255 255 255 / 6%); }
-	.dada-model-wrap:focus-within { outline: 1px solid #afafaf; }
-	.dada-model-wrap span {
-		overflow: hidden;
-		white-space: nowrap;
-		text-overflow: ellipsis;
-	}
-	.dada-model-wrap :global(svg) { color: #b9b9bb; width: 1em; }
-	.dada-model-select {
-		position: absolute;
-		inset: 0;
-		width: 100%;
-		height: 100%;
-		opacity: 0;
-		cursor: pointer;
-		font-size: max(16px, 1em);
-		background: #252629;
-		color: #fff;
-	}
 	.dada-send-btn {
 		flex: none;
 		display: grid;

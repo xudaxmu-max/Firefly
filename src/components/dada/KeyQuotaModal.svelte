@@ -1,4 +1,5 @@
 <script lang="ts">
+import { DEFAULT_FREE_DAILY_LIMIT } from "./config";
 import type { DadaBalanceInfo } from "./types";
 
 interface Props {
@@ -9,7 +10,6 @@ interface Props {
 	onClose: () => void;
 	onApplyKey: (newKey: string) => Promise<void>;
 	onClearKey: () => void;
-	onRefresh: () => void;
 }
 
 let {
@@ -20,7 +20,6 @@ let {
 	onClose,
 	onApplyKey,
 	onClearKey,
-	onRefresh,
 }: Props = $props();
 
 let keyInput = $state("");
@@ -28,32 +27,44 @@ let inputError = $state("");
 let inputEl = $state<HTMLInputElement | null>(null);
 
 $effect(() => {
-	if (open) {
-		keyInput = "";
-		inputError = "";
-		requestAnimationFrame(() => inputEl?.focus({ preventScroll: true }));
-	}
+	keyInput = "";
+	inputError = "";
+	if (!open) return;
+	const frame = requestAnimationFrame(() =>
+		inputEl?.focus({ preventScroll: true }),
+	);
+	return () => cancelAnimationFrame(frame);
 });
 
 const isKeyMode = $derived(
 	!!accessKey && balance?.mode === "key" && balance?.valid,
 );
 
-const freePercent = $derived.by(() => {
-	const limit = balance?.freeLimit ?? 15;
-	const rem = balance?.freeRemaining ?? limit;
-	if (limit <= 0) return 0;
-	return Math.max(0, Math.min(100, (rem / limit) * 100));
-});
+const symbol = $derived(balance?.budgetUsd != null ? "$" : "¥");
+const limit = $derived(
+	isKeyMode
+		? (balance?.budgetUsd ?? balance?.budgetCny)
+		: (balance?.freeLimit ?? DEFAULT_FREE_DAILY_LIMIT),
+);
+const remaining = $derived(
+	isKeyMode
+		? (balance?.remainingUsd ?? balance?.remainingCny)
+		: balance?.freeRemaining,
+);
+const available = $derived(
+	!!balance &&
+		!balance.error &&
+		!balance.unconfigured &&
+		remaining != null &&
+		limit != null,
+);
+const percent = $derived(
+	available && limit && limit > 0
+		? Math.min(100, Math.max(0, ((remaining ?? 0) / limit) * 100))
+		: 0,
+);
 
-const keyPercent = $derived.by(() => {
-	const budget = balance?.budgetCny ?? 0;
-	const rem = balance?.remainingCny ?? 0;
-	if (budget <= 0) return 0;
-	return Math.max(0, Math.min(100, (rem / budget) * 100));
-});
-
-function formatCny(val?: number, precision = 2): string {
+function formatAmount(val?: number, precision = 2): string {
 	if (typeof val !== "number" || !Number.isFinite(val)) return "0.00";
 	const clamped = Math.max(0, val);
 	if (precision === 4) {
@@ -66,11 +77,12 @@ async function handleSubmit(event: Event) {
 	event.preventDefault();
 	const cleaned = keyInput.trim().toUpperCase();
 	if (!cleaned) {
-		inputError = "请输入站长发放的专属密钥（如 DADA-XXXX-XXXX）";
+		inputError = "请输入专属密钥";
 		return;
 	}
 	inputError = "";
 	await onApplyKey(cleaned);
+	keyInput = "";
 }
 
 function handleKeydown(event: KeyboardEvent) {
@@ -98,16 +110,7 @@ function handleKeydown(event: KeyboardEvent) {
 			aria-labelledby="dada-modal-title"
 		>
 			<div class="dada-modal-header">
-				<div>
-					<h2 id="dada-modal-title" class="dada-modal-title">密钥与额度</h2>
-					<p class="dada-modal-sub">
-						{#if isKeyMode}
-							当前使用专属密钥模式，按真实 token 精准扣费
-						{:else}
-							当前为公益免费模式，填入专属密钥可享更高额度
-						{/if}
-					</p>
-				</div>
+				<h2 id="dada-modal-title" class="dada-modal-title">密钥与额度</h2>
 				<button
 					type="button"
 					class="dada-icon-btn"
@@ -120,65 +123,32 @@ function handleKeydown(event: KeyboardEvent) {
 				</button>
 			</div>
 
-			<div class="dada-mode-row">
-				<span class="dada-mode-pill" class:dada-mode-pill-key={isKeyMode}>
-					{isKeyMode ? "专属密钥模式" : "公益免费模式"}
-				</span>
-				<button
-					type="button"
-					class="dada-text-btn"
-					disabled={loading}
-					onclick={onRefresh}
-				>
-					{loading ? "查询中…" : "刷新状态"}
-				</button>
-			</div>
-
-			{#if balance?.unconfigured}
-				<div class="dada-alert dada-alert-warn">
-					后端代理地址尚未配置：请在 <code>src/components/dada/config.ts</code> 顶部填入 Cloudflare Worker 地址后再校验密钥。
-				</div>
-			{/if}
-
-			{#if isKeyMode}
-				<div class="dada-stats-grid">
-					<div class="dada-stat-card">
-						<span class="dada-stat-label">总额度</span>
-						<strong class="dada-stat-value">¥{formatCny(balance?.budgetCny, 2)}</strong>
+			{#if available}
+				<div class="dada-quota-summary" aria-live="polite">
+					<div class="dada-quota-row">
+						<span>{isKeyMode ? "专属额度" : "每日限额"}</span>
+						<div class="dada-quota-value">
+							<svg class="dada-quota-ring" viewBox="0 0 32 32" fill="none" stroke-width="4" aria-hidden="true">
+								<circle cx="16" cy="16" r="13" stroke="#505155" />
+								<circle cx="16" cy="16" r="13" stroke="currentColor" pathLength="100"
+									stroke-dasharray="100" stroke-dashoffset={100 - percent} transform="rotate(-90 16 16)" />
+							</svg>
+							剩余 {Math.round(percent)}%
+						</div>
 					</div>
-					<div class="dada-stat-card">
-						<span class="dada-stat-label">已用金额</span>
-						<strong class="dada-stat-value">¥{formatCny(balance?.usedCny, 4)}</strong>
-					</div>
-					<div class="dada-stat-card dada-stat-highlight">
-						<span class="dada-stat-label">剩余金额</span>
-						<strong class="dada-stat-value">¥{formatCny(balance?.remainingCny, 4)}</strong>
-					</div>
-				</div>
-
-				<div class="dada-progress-track" aria-label="剩余额度比例">
-					<div class="dada-progress-fill" style={`width: ${keyPercent}%`}></div>
-				</div>
-
-				<div class="dada-key-meta">
-					<span>密钥：<code>•••• ···· {accessKey.length > 8 ? accessKey.slice(-4) : ""}</code></span>
-					{#if balance?.note}
-						<span class="dada-key-note">{balance.note}</span>
+					{#if isKeyMode}
+						<div class="dada-quota-row">
+							<span>已用金额</span>
+							<span>{symbol}{formatAmount(balance?.usedUsd ?? balance?.usedCny, 4)} / {symbol}{formatAmount(limit)}</span>
+						</div>
 					{/if}
-				</div>
-			{:else}
-				<div class="dada-free-card">
-					<div class="dada-free-top">
-						<span>今日剩余免费次数</span>
-						<strong>
-							{balance?.freeRemaining ?? 15} / {balance?.freeLimit ?? 15} 次
-						</strong>
+					<div class="dada-quota-row">
+						<span>{isKeyMode ? "可用余额" : "免费额度"}</span>
+						<strong>{isKeyMode ? symbol + formatAmount(remaining, 4) : remaining + " / " + limit + " 次"}</strong>
 					</div>
-					<div class="dada-progress-track" aria-label="今日免费剩余比例">
-						<div class="dada-progress-fill" style={`width: ${freePercent}%`}></div>
-					</div>
-					<p class="dada-free-tip">按北京时间每日 00:00 自动重置，无需登录即可体验。</p>
 				</div>
+			{:else if loading}
+				<p class="dada-loading" role="status">正在查询额度…</p>
 			{/if}
 
 			<form class="dada-key-form" onsubmit={handleSubmit}>
@@ -192,8 +162,10 @@ function handleKeydown(event: KeyboardEvent) {
 						id="dada-key-input"
 						class="dada-key-input"
 						type="password"
-						placeholder="DADA-XXXX-XXXX"
 						autocomplete="off"
+						autocapitalize="none"
+						autocorrect="off"
+						oninput={() => { inputError = ""; }}
 						spellcheck="false"
 					/>
 					<button
@@ -201,13 +173,13 @@ function handleKeydown(event: KeyboardEvent) {
 						class="dada-btn-primary"
 						disabled={loading}
 					>
-						{loading ? "校验中…" : "验证启用"}
+						{loading && keyInput.trim() ? "校验中…" : "验证启用"}
 					</button>
 				</div>
 				{#if inputError}
-					<p class="dada-alert dada-alert-error">{inputError}</p>
+					<p role="alert" class="dada-alert dada-alert-error">{inputError}</p>
 				{:else if balance?.error}
-					<p class="dada-alert dada-alert-error">{balance.error}</p>
+					<p role="alert" class="dada-alert dada-alert-error">{balance.error}</p>
 				{/if}
 			</form>
 
@@ -218,7 +190,7 @@ function handleKeydown(event: KeyboardEvent) {
 						class="dada-btn-ghost"
 						onclick={onClearKey}
 					>
-						清除密钥，切回公益免费模式
+						清除密钥
 					</button>
 				</div>
 			{/if}
@@ -242,6 +214,8 @@ function handleKeydown(event: KeyboardEvent) {
 
 	.dada-modal {
 		width: min(100%, 440px);
+		min-width: 0;
+		grid-template-columns: minmax(0, 1fr);
 		border-radius: 22px;
 		padding: 22px;
 		background: #252628;
@@ -256,7 +230,7 @@ function handleKeydown(event: KeyboardEvent) {
 
 	.dada-modal-header {
 		display: flex;
-		align-items: flex-start;
+		align-items: center;
 		justify-content: space-between;
 		gap: 12px;
 	}
@@ -267,13 +241,6 @@ function handleKeydown(event: KeyboardEvent) {
 		font-weight: 680;
 		letter-spacing: -0.01em;
 		color: #fafbff;
-	}
-
-	.dada-modal-sub {
-		margin: 4px 0 0;
-		font-size: 0.84rem;
-		color: rgba(235, 237, 245, 0.6);
-		line-height: 1.45;
 	}
 
 	.dada-icon-btn {
@@ -300,146 +267,28 @@ function handleKeydown(event: KeyboardEvent) {
 		height: 17px;
 	}
 
-	.dada-mode-row {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		gap: 8px;
-	}
-
-	.dada-mode-pill {
-		display: inline-flex;
-		align-items: center;
-		padding: 4px 10px;
-		border-radius: 999px;
-		font-size: 0.76rem;
-		font-weight: 600;
-		color: rgba(255, 255, 255, 0.82);
-		background: rgba(255, 255, 255, 0.08);
-		border: 1px solid rgba(255, 255, 255, 0.1);
-	}
-
-	.dada-mode-pill-key {
-		background: linear-gradient(170deg, #fff, #d3d3d9);
-		color: #121211;
-		border-color: transparent;
-	}
-
-	.dada-text-btn {
-		border: 0;
-		background: transparent;
-		color: rgba(255, 255, 255, 0.65);
-		font-size: 0.82rem;
-		cursor: pointer;
-		padding: 4px 8px;
-		border-radius: 8px;
-		transition: background 0.15s, color 0.15s;
-	}
-
-	.dada-text-btn:hover:not(:disabled) {
-		background: rgba(255, 255, 255, 0.07);
-		color: #fff;
-	}
-
-	.dada-text-btn:disabled {
-		opacity: 0.5;
-		cursor: wait;
-	}
-
-	.dada-stats-grid {
+	.dada-quota-summary {
 		display: grid;
-		grid-template-columns: repeat(3, minmax(0, 1fr));
+		gap: 13px;
+		padding: 17px 0;
+		border-block: 1px solid #ffffff1a;
+		font-size: .94rem;
+		font-variant-numeric: tabular-nums;
+	}
+	.dada-quota-row, .dada-quota-value {
+		display: flex;
+		justify-content: space-between;
+		align-items: center;
 		gap: 10px;
 	}
-
-	.dada-stat-card {
-		display: grid;
-		gap: 4px;
-		padding: 12px;
-		border-radius: 14px;
-		background: rgba(255, 255, 255, 0.045);
-		border: 1px solid rgba(255, 255, 255, 0.085);
+	.dada-quota-row > span:first-child, .dada-loading {
+		color: #d1d1d4;
+		font-size: .92rem;
 	}
-
-	.dada-stat-highlight {
-		background: rgba(255, 255, 255, 0.09);
-		border-color: rgba(255, 255, 255, 0.18);
-	}
-
-	.dada-stat-label {
-		font-size: 0.74rem;
-		color: rgba(235, 237, 245, 0.58);
-	}
-
-	.dada-stat-value {
-		font-size: 1.05rem;
-		font-weight: 700;
-		font-variant-numeric: tabular-nums;
-		color: #fff;
-	}
-
-	.dada-free-card {
-		display: grid;
-		gap: 10px;
-		padding: 14px;
-		border-radius: 14px;
-		background: rgba(255, 255, 255, 0.045);
-		border: 1px solid rgba(255, 255, 255, 0.085);
-	}
-
-	.dada-free-top {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		font-size: 0.88rem;
-		color: rgba(255, 255, 255, 0.85);
-	}
-
-	.dada-free-top strong {
-		font-variant-numeric: tabular-nums;
-		color: #fff;
-	}
-
-	.dada-free-tip {
-		margin: 0;
-		font-size: 0.78rem;
-		color: rgba(235, 237, 245, 0.55);
-	}
-
-	.dada-progress-track {
-		height: 6px;
-		border-radius: 999px;
-		background: rgba(255, 255, 255, 0.08);
-		overflow: hidden;
-	}
-
-	.dada-progress-fill {
-		height: 100%;
-		border-radius: inherit;
-		background: linear-gradient(90deg, rgba(255, 255, 255, 0.65), #ffffff);
-		transition: width 0.35s ease;
-	}
-
-	.dada-key-meta {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		justify-content: space-between;
-		gap: 8px;
-		font-size: 0.8rem;
-		color: rgba(235, 237, 245, 0.6);
-	}
-
-	.dada-key-meta code {
-		color: #f4f4f6;
-		font-family: var(--font-jetbrains-mono), ui-monospace, SFMono-Regular, monospace;
-	}
-
-	.dada-key-note {
-		padding: 2px 8px;
-		border-radius: 999px;
-		background: rgba(255, 255, 255, 0.06);
-	}
+	.dada-quota-row strong { font-weight: 550; }
+	.dada-quota-value { font-weight: 550; }
+	.dada-quota-ring { width: 1.5em; height: 1.5em; }
+	.dada-quota-ring circle { transition: stroke-dashoffset .25s ease; }
 
 	.dada-key-form {
 		display: grid;
@@ -469,17 +318,12 @@ function handleKeydown(event: KeyboardEvent) {
 		font-family: var(--font-jetbrains-mono), ui-monospace, SFMono-Regular, monospace;
 		font-size: 0.9rem;
 		letter-spacing: 0.04em;
-		text-transform: uppercase;
 		outline: none;
 		transition: border-color 0.15s;
 	}
 
 	.dada-key-input:focus {
 		border-color: rgba(255, 255, 255, 0.42);
-	}
-
-	.dada-key-input::placeholder {
-		color: rgba(255, 255, 255, 0.32);
 	}
 
 	.dada-btn-primary {
@@ -511,17 +355,6 @@ function handleKeydown(event: KeyboardEvent) {
 		border-radius: 11px;
 		font-size: 0.8rem;
 		line-height: 1.5;
-	}
-
-	.dada-alert code {
-		font-family: var(--font-jetbrains-mono), ui-monospace, SFMono-Regular, monospace;
-		font-size: 0.78rem;
-	}
-
-	.dada-alert-warn {
-		background: rgba(250, 204, 21, 0.1);
-		border: 1px solid rgba(250, 204, 21, 0.28);
-		color: #fde68a;
 	}
 
 	.dada-alert-error {
@@ -569,9 +402,8 @@ function handleKeydown(event: KeyboardEvent) {
 		}
 	}
 
-	@media (max-width: 480px) {
-		.dada-stats-grid {
-			grid-template-columns: 1fr;
-		}
+	@media (max-width: 400px) {
+		.dada-modal { padding: 18px; }
+		.dada-btn-primary { padding-inline: 12px; }
 	}
 </style>

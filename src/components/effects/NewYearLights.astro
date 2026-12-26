@@ -6,10 +6,10 @@ import { url } from "@/utils/url-utils";
 	<slot />
 	<new-year-lights>
 		<button type="button" disabled aria-label="重新点亮 2027">
-			<img src={url("/assets/images/effects/neon-2027.avif")} alt="2027" width="1200" height="585" draggable="false" />
+			<img src={url("/assets/images/effects/neon-2027.avif?v=2")} alt="2027" width="1200" height="585" draggable="false" />
 		</button>
-		<button type="button" disabled aria-label="重新点亮 HAPPY newyear">
-			<img src={url("/assets/images/effects/neon-newyear.avif")} alt="HAPPY newyear" width="1290" height="495" draggable="false" />
+		<button type="button" disabled aria-label="重新点亮 HAPPY NEW YEAR">
+			<img src={url("/assets/images/effects/neon-newyear.avif?v=2")} alt="HAPPY NEW YEAR" width="1350" height="765" draggable="false" />
 		</button>
 	</new-year-lights>
 </div>
@@ -100,7 +100,7 @@ import { url } from "@/utils/url-utils";
 		content: "";
 		position: absolute;
 		inset: -28% -11%;
-		background: radial-gradient(ellipse, #190b28c9 0, #210f3799 37%, transparent 70%);
+		background: radial-gradient(ellipse, #2b0909c9 0, #38070791 37%, transparent 70%);
 	}
 	img {
 		position: absolute;
@@ -108,12 +108,12 @@ import { url } from "@/utils/url-utils";
 		max-width: none;
 		height: auto;
 		pointer-events: none;
-		filter: drop-shadow(0 2px 4px #420771e0);
+		filter: drop-shadow(0 2px 5px #95050bec);
 	}
-	button:last-child img { width: 137%; }
+	button:last-child img { width: 124%; }
 	:global(html:not(.dark)) button::before { opacity: .38; }
 	:global(html:not(.dark)) img {
-		filter: drop-shadow(0 0 2px #54048f) drop-shadow(0 1px 6px #6908aba6);
+		filter: drop-shadow(0 0 2px #b1090c) drop-shadow(0 1px 6px #c20f09a6);
 	}
 
 	@media (prefers-reduced-motion: no-preference) {
@@ -142,9 +142,9 @@ import { url } from "@/utils/url-utils";
 			margin: -1.4rem auto 0;
 			width: min(94%, 32rem);
 		}
-		button { width: 32%; aspect-ratio: 1.45; }
+		button { width: 39%; aspect-ratio: 1.73; }
 		button::before { inset: -10% -11%; }
-		button:last-child { width: 55%; aspect-ratio: 2.5; }
+		button:last-child { width: 48%; aspect-ratio: 2.05; }
 		button:last-child img { width: 126%; }
 	}
 </style>
