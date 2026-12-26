@@ -4,7 +4,7 @@ published: 2026-12-26
 updated: 2026-12-26
 description: "在博客顶部导航新增独立隔离的 AI 对话与生图工作区「哒哒」（/dada/），基于 Cloudflare Workers + KV 与 HTTP/2 校园隧道实现校内算力与 OpenAI 云端模型的双上游共存。"
 author: XUDA
-image: ""
+image: /media/dada-ai-chat-launch/cover.jpg
 category: 工程笔记
 tags:
   - 站点更新
