@@ -122,16 +122,17 @@ async function checkImageRecovery(browser) {
 		await retry.waitFor();
 		assert.match(await rows.first().innerText(), /已中断/);
 		assert.equal(await page.locator(".dada-reasoning").count(), 0);
-		for (const [input, expected] of [[prompt,"1536x864"],["海边 9:16","864x1536"],["小猫","1024x1024"],["重试","1536x864"]]) {
+		for (const input of [prompt, "海边 9:16", "小猫", "重试"]) {
 			await page.locator(".dada-textarea").fill(input);
-			await page.locator(`.dada-image-size[title*="${expected}"]`).waitFor();
+			assert.equal(await page.locator(".dada-image-size").count(), 0);
+			assert.doesNotMatch(await page.locator(".dada-composer-bar").innerText(), /16:9|9:16|×/);
 		}
 		await page.locator(".dada-textarea").fill("还没好吗？");
 		await page.locator(".dada-send-btn").click();
 		await page.getByText(/点「重新生成」可使用原来的描述/).first().waitFor();
 		assert.equal(sent.length, 0);
 		await retry.click();
-		await page.getByText(/正在绘制 1536 × 864（16:9）/).waitFor();
+		await page.getByText(/正在绘制 1536 × 864 图像/).waitFor();
 		await page.locator(".dada-stop-btn").click();
 		release();
 		await rows.last().getByText(/已停止等待/).waitFor();
@@ -147,9 +148,112 @@ async function checkImageRecovery(browser) {
 	}
 }
 
+// The test controls when each SSE response ends. No request leaves this browser.
+async function checkSessionSwitch(browser, width) {
+	const mobile = width < 860;
+	const page = await browser.newPage({
+		serviceWorkers: "block", viewport: { width, height: 850 }, hasTouch: mobile,
+	});
+	page.setDefaultTimeout(7500);
+	const image = "gpt-image-2.6-sunburst";
+	await page.route("**/api/chat", r => r.abort());
+	await page.route("**/api/balance", r => r.fulfill({json:{
+		mode:"free", free_limit:15, free_remaining:10, default_model:model,
+		models:[{id:model,label:"DeepSeek"},{id:image,label:"GPT-Image 2.6"}],
+	}}));
+	await page.addInitScript(defaultModel => {
+		localStorage.setItem("dada_selected_model_v1", defaultModel);
+		const fetch = window.fetch.bind(window);
+		window.turns = [];
+		window.fetch = (resource, init) => {
+			if (!String(resource).endsWith("/api/chat")) return fetch(resource,init);
+			const turn = { aborted: false };
+			window.turns.push(turn);
+			const stream = new ReadableStream({
+				start(controller) {
+					const write = text => controller.enqueue(new TextEncoder().encode("data: " + text + "\n\n"));
+					turn.finish = (content, picture) => {
+						write(JSON.stringify({
+							choices:[{delta:{content}}],
+							images:picture ? ["data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=="] : undefined,
+						}));
+						write("[DONE]");
+						controller.close();
+					};
+					if (window.turns.length === 1)
+						write(JSON.stringify({choices:[{delta:{content:"第一段回复"}}]}));
+					init.signal.addEventListener("abort", () => {
+						turn.aborted = true;
+						controller.error(new DOMException("stopped", "AbortError"));
+					});
+				},
+			});
+			return Promise.resolve(new Response(stream, {headers:{"Content-Type":"text/event-stream"}}));
+		};
+	},model);
+	const openSidebar = async () => {
+		if (mobile) await page.locator(".dada-topbar-toggle").click();
+	};
+	const row = text => page.locator(".dada-history-main").filter({hasText:text});
+	const select = async text => {
+		await openSidebar();
+		await row(text).click();
+	};
+	const stop = page.locator(".dada-stop-btn");
+	const send = async text => {
+		await page.locator(".dada-textarea").fill(text);
+		await page.locator(".dada-send-btn:not(.dada-stop-btn)").click();
+		await stop.waitFor();
+	};
+	try {
+		await page.goto(url, {waitUntil:"domcontentloaded"});
+		await page.locator(".dada-quota-trigger circle").first().waitFor();
+		await send("文字请求");
+		await page.getByText("第一段回复",{exact:true}).waitFor();
+		await openSidebar();
+		await page.getByRole("button",{name:"创作图片", exact:true}).click();
+		await send("海边，16:9");
+		await page.getByText(/正在绘制 1536 × 864/).waitFor();
+		await openSidebar();
+		await page.locator(".dada-new-chat-btn").click();
+		await send("高山，9:16");
+		await page.getByText(/正在绘制 864 × 1536/).waitFor();
+		await page.evaluate(() => window.dispatchEvent(new StorageEvent("storage", {
+			key:"dada_sessions_v1", storageArea:localStorage,
+		})));
+		await select("海边");
+		await page.getByText(/正在绘制 1536 × 864/).waitFor();
+		await select("高山");
+		await stop.click();
+		await page.getByText(/已停止等待/).waitFor();
+		assert.deepEqual(await page.evaluate(()=>window.turns.map(t=>t.aborted)),[false,false,true]);
+		await page.evaluate(()=>window.turns[0].finish("，第二段回复"));
+		await openSidebar();
+		await row("文字请求").locator(".unread-dot").waitFor();
+		await row("文字请求").click();
+		await page.locator(".dada-markdown").filter({hasText:"第一段回复，第二段回复"}).waitFor();
+		await page.evaluate(()=>window.turns[1].finish("图片完成",true));
+		await openSidebar();
+		await row("海边").locator(".unread-dot").waitFor();
+		assert.equal(await page.locator(".dada-generated-img").count(),0);
+		await row("海边").click();
+		await page.locator(".dada-generated-img").waitFor();
+		assert.equal(await page.locator(".dada-msg-error").count(),0);
+		assert.equal(await page.locator(".dada-stop-btn").count(),0);
+		const saved = await page.evaluate(()=>JSON.parse(localStorage.getItem("dada_sessions_v1")));
+		assert.equal(saved.find(s=>s.title.includes("海边")).messages.at(-1).images.length,1);
+		assert.match(saved.find(s=>s.title.includes("文字请求")).messages.at(-1).content,/第二段回复/);
+		console.log("PASS",width,"switch, new chat, concurrent text and images, independent stop, unread and saved results");
+	} finally {
+		await page.close();
+	}
+}
+
 (async () => {
 	const browser = await chromium.launch({ executablePath: process.env.DADA_TEST_CHROMIUM });
 	try {
+		await checkSessionSwitch(browser, 1440);
+		await checkSessionSwitch(browser, 390);
 		await checkImageRecovery(browser);
 		if (process.argv.includes("--image-only")) return;
 		await check(browser, false);

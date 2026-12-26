@@ -1,5 +1,6 @@
 <script lang="ts">
 import { onMount, tick } from "svelte";
+import { SvelteMap } from "svelte/reactivity";
 import { fetchBalance, streamChat } from "./api";
 import { type Attachment, fileTypes, readAttachment } from "./attachments";
 import {
@@ -71,8 +72,17 @@ let balance = $state<DadaBalanceInfo | null>(null);
 let balanceLoading = $state(false);
 let modalOpen = $state(false);
 
-let isGenerating = $state(false);
-let activeAbort: AbortController | null = null;
+// Each tab owns its requests. Changing the visible thread only changes which
+// request the composer controls, never the lifetime of another thread's stream.
+const generations = new SvelteMap<
+	string,
+	{
+		controller: AbortController;
+		imageSize?: string;
+	}
+>();
+const activeGeneration = $derived(generations.get(activeSessionId));
+const isGenerating = $derived(!!activeGeneration);
 let balanceAbort: AbortController | null = null;
 let scrollRaf = 0;
 let renderRaf = 0;
@@ -180,7 +190,6 @@ function performAction(op: Operation, value = "") {
 			}
 			break;
 		case "branch": {
-			if (isGenerating) stopGeneration();
 			const branch: DadaSession = {
 				...createEmptySession(session.model),
 				group: session.group,
@@ -207,11 +216,13 @@ function syncHistory(event: StorageEvent) {
 		return;
 	const next = loadSessions();
 	// A different window may be managing the sidebar during an in-flight turn.
-	const live = activeSession;
-	const incoming = next.find((s) => s.id === activeSessionId);
-	if (incoming && live && isGenerating) incoming.messages = live.messages;
-	if (!incoming) {
-		if (isGenerating) activeAbort?.abort();
+	for (const id of generations.keys()) {
+		const incoming = next.find((s) => s.id === id);
+		const live = sessions.find((s) => s.id === id);
+		if (incoming && live) incoming.messages = live.messages;
+		else discardGeneration(id);
+	}
+	if (!next.some((s) => s.id === activeSessionId)) {
 		if (!next.length) next.push(createEmptySession(selectedModel));
 		activeSessionId = next[0].id;
 		inputText = "";
@@ -244,14 +255,6 @@ let renderedTick = $state(0);
 let fileError = $state("");
 
 const isImageModelSelected = $derived(/^gpt-image-/i.test(selectedModel));
-let drawingSize = $state("");
-const draftSize = $derived(
-	isImageModelSelected && inputText.trim() && !isGenerating
-		? resolveImageSize(
-				interruptedTurn(inputText.trim())?.content ?? inputText.trim(),
-			)
-		: null,
-);
 
 const activeSession = $derived(
 	sessions.find((s) => s.id === activeSessionId) ?? null,
@@ -413,7 +416,6 @@ function handleClearKey() {
 function startNewChat() {
 	closeSearch();
 	clearFiles();
-	if (isGenerating) stopGeneration();
 	const existingEmpty = sessions.find((s) => s.messages.length === 0);
 	if (existingEmpty) {
 		activeSessionId = existingEmpty.id;
@@ -436,13 +438,15 @@ function startNewChat() {
 function selectSession(id: string) {
 	closeSearch();
 	if (editingSessionId === id) return;
-	if (sessions.some((s) => s.id === id && s.unread))
-		changeSession(id, { unread: false });
+	const target = sessions.find((s) => s.id === id);
+	if (!target) return;
+	if (target.unread) changeSession(id, { unread: false });
 	if (id !== activeSessionId) {
 		clearFiles();
 		inputText = "";
+		if (target.model && models.some((m) => m.id === target.model))
+			handleModelChange(target.model);
 	}
-	if (isGenerating && id !== activeSessionId) stopGeneration();
 	activeSessionId = id;
 	saveActiveSessionId(id);
 	mobileDrawerOpen = false;
@@ -467,14 +471,11 @@ function cancelRename() {
 }
 
 function deleteSession(id: string) {
-	if (isGenerating && activeSessionId === id) {
-		stopGeneration();
-	}
-
 	const nextList = sessions.filter((s) => s.id !== id);
 	if (!nextList.some((s) => !s.archived))
 		nextList.unshift(createEmptySession(selectedModel));
 	if (!storeHistory(nextList)) return;
+	discardGeneration(id);
 	if (activeSessionId === id) {
 		clearFiles();
 		inputText = "";
@@ -494,20 +495,15 @@ function toggleSidebar() {
 }
 
 function stopGeneration() {
-	activeAbort?.abort();
-	activeAbort = null;
-	isGenerating = false;
-	sessions = sessions.map((s) =>
-		s.id === activeSessionId
-			? {
-					...s,
-					messages: s.messages.map((m) =>
-						m.streaming ? { ...m, streaming: false } : m,
-					),
-				}
-			: s,
-	);
-	saveSessions(sessions);
+	// Let the request's catch/finally save its partial response before unlocking.
+	activeGeneration?.controller.abort();
+}
+
+function discardGeneration(id: string) {
+	const request = generations.get(id);
+	if (!request) return;
+	generations.delete(id);
+	request.controller.abort();
 }
 
 let attachments = $state<Attachment[]>([]);
@@ -720,9 +716,6 @@ async function sendPrompt(overrideText?: string) {
 	if (overrideText === undefined) {
 		inputText = "";
 	}
-	await tick();
-	resizeTextarea();
-
 	let currentSession = sessions.find((s) => s.id === activeSessionId);
 	if (!currentSession) {
 		currentSession = createEmptySession(selectedModel);
@@ -738,10 +731,6 @@ async function sendPrompt(overrideText?: string) {
 		attachments: draft.length ? draft : undefined,
 		createdAt: now,
 	};
-	if (isImageModelSelected) {
-		const { ratio, size } = resolveImageSize(payloadText);
-		drawingSize = `${size.replace("x", " × ")}（${ratio}）`;
-	}
 	const assistantMsgId = createId("a");
 	const assistantMsg: DadaMessage = {
 		id: assistantMsgId,
@@ -755,6 +744,15 @@ async function sendPrompt(overrideText?: string) {
 
 	const isFirstMessage = currentSession.messages.length === 0;
 	const targetSessionId = currentSession.id;
+	const controller = new AbortController();
+	const drawing = isImageModelSelected;
+	const requestKey = accessKey;
+	generations.set(targetSessionId, {
+		controller,
+		imageSize: drawing
+			? resolveImageSize(payloadText).size.replace("x", " × ")
+			: undefined,
+	});
 
 	sessions = sortSessions(
 		sessions.map((s) =>
@@ -772,9 +770,11 @@ async function sendPrompt(overrideText?: string) {
 	saveSessions(sessions);
 	saveActiveSessionId(targetSessionId);
 
-	shouldAutoScroll = true;
-	await tick();
-	scrollToBottom(true);
+	void tick().then(() => {
+		if (activeSessionId !== targetSessionId) return;
+		resizeTextarea();
+		scrollToBottom(true);
+	});
 
 	const messages = currentSession.messages;
 	const historyPayload = messages
@@ -807,10 +807,6 @@ async function sendPrompt(overrideText?: string) {
 			size -= historyPayload.shift()?.content.length ?? 0;
 	}
 
-	const controller = new AbortController();
-	activeAbort = controller;
-	isGenerating = true;
-	const drawing = isImageModelSelected;
 	let imageTimedOut = false;
 	// Leave the Worker time to report its own deadline before giving up on a lost stream.
 	const imageTimer = drawing
@@ -825,43 +821,51 @@ async function sendPrompt(overrideText?: string) {
 	let accImages: string[] = [];
 
 	const patchAssistant = (patch: Partial<DadaMessage>) => {
+		if (generations.get(targetSessionId)?.controller !== controller) return;
 		// The placeholder is created with the question. Record delivery when the reply ends.
 		if (patch.streaming === false) patch.createdAt = Date.now();
+		const visible = activeSessionId === targetSessionId;
+		const completedAway =
+			!visible &&
+			patch.streaming === false &&
+			!controller.signal.aborted &&
+			!patch.error;
 		sessions = sessions.map((s) =>
 			s.id === targetSessionId
 				? {
 						...s,
+						unread: completedAway || s.unread,
 						messages: s.messages.map((m) =>
 							m.id === assistantMsgId ? { ...m, ...patch } : m,
 						),
 					}
 				: s,
 		);
+		if (visible) {
+			if (patch.content !== undefined) scheduleRenderTick();
+			scrollToBottom();
+		}
 	};
 
 	try {
-		const canRetry = campus && accessKey && balance?.unlimitedDeepSeek;
+		const canRetry = campus && requestKey && balance?.unlimitedDeepSeek;
 		const request: Parameters<typeof streamChat>[0] = {
 			messages: historyPayload,
 			reasoningEffort: effort,
 			model: selectedModel,
-			accessKey,
+			accessKey: requestKey,
 			signal: controller.signal,
 			onContentDelta: (delta) => {
 				accContent += delta;
 				patchAssistant({ content: accContent });
-				scheduleRenderTick();
-				scrollToBottom();
 			},
 			onReasoningDelta: (delta) => {
 				accReasoning += delta;
 				patchAssistant({ reasoning: accReasoning });
-				scrollToBottom();
 			},
 			onImages: (imgs) => {
 				accImages = [...accImages, ...imgs];
 				patchAssistant({ images: accImages });
-				scrollToBottom();
 			},
 		};
 		const finish = await streamChat(request).catch((error) => {
@@ -918,27 +922,26 @@ async function sendPrompt(overrideText?: string) {
 		}
 	} finally {
 		clearTimeout(imageTimer);
-		if (activeAbort === controller) {
-			activeAbort = null;
-			isGenerating = false;
+		if (generations.get(targetSessionId)?.controller === controller) {
+			generations.delete(targetSessionId);
+			saveSessions(sessions);
+			if (requestKey === accessKey) {
+				if (
+					(accContent.length > 0 || accImages.length > 0) &&
+					!requestKey &&
+					balance?.mode === "free" &&
+					typeof balance.freeRemaining === "number"
+				) {
+					balance = {
+						...balance,
+						freeRemaining: Math.max(0, balance.freeRemaining - 1),
+						freeUsed: (balance.freeUsed ?? 0) + 1,
+					};
+				}
+				void refreshBalance();
+				setTimeout(() => void refreshBalance(), 800);
+			}
 		}
-		renderedTick++;
-		saveSessions(sessions);
-		scrollToBottom();
-		if (
-			(accContent.length > 0 || accImages.length > 0) &&
-			!accessKey &&
-			balance?.mode === "free" &&
-			typeof balance.freeRemaining === "number"
-		) {
-			balance = {
-				...balance,
-				freeRemaining: Math.max(0, balance.freeRemaining - 1),
-				freeUsed: (balance.freeUsed ?? 0) + 1,
-			};
-		}
-		void refreshBalance();
-		setTimeout(() => void refreshBalance(), 800);
 	}
 }
 
@@ -1091,7 +1094,8 @@ onMount(() => {
 	});
 
 	return () => {
-		activeAbort?.abort();
+		if (generations.size) saveSessions(sessions);
+		for (const id of generations.keys()) discardGeneration(id);
 		balanceAbort?.abort();
 		if (scrollRaf) cancelAnimationFrame(scrollRaf);
 		if (renderRaf) cancelAnimationFrame(renderRaf);
@@ -1380,7 +1384,7 @@ function sentTime(at: number) {
 									{:else if msg.streaming && !(msg.images && msg.images.length > 0)}
 										<div class="dada-thinking-dots" role="status" aria-label={drawingImage ? "正在绘制" : "正在思考"}>
 											<span></span><span></span><span></span>
-											{#if drawingImage}正在绘制 {drawingSize}…{/if}
+											{#if drawingImage}正在绘制 {activeGeneration?.imageSize} 图像…{/if}
 										</div>
 									{/if}
 
@@ -1566,7 +1570,7 @@ function sentTime(at: number) {
 			class="dada-textarea"
 			rows="1"
 			placeholder={isImageModelSelected
-				? "描述图片，可加 16:9、9:16 等比例"
+				? "描述你想生成的图片"
 				: "有问题，尽管问"}
 			aria-label="输入消息"
 			oninput={() => { fileError = ""; resizeTextarea(); }}
@@ -1591,11 +1595,6 @@ function sentTime(at: number) {
             <button type="button" class="dada-icon-btn dada-quota-trigger" title={quotaTitle} aria-label={quotaTitle} onclick={openQuota}>
                 <QuotaRing percent={quota?.percent ?? null} />
             </button>
-			{#if draftSize}
-				<span class="dada-image-size" title={`画幅 ${draftSize.ratio}，${draftSize.size} 像素`}>
-					{draftSize.ratio}<span>{draftSize.size.replace("x", " × ")}</span>
-				</span>
-			{/if}
             <ModelPicker {models} selected={selectedModel} defaultId={balance?.defaultModel ?? models[0]?.id} {effort} onSelect={handleModelChange} onEffort={(v)=>{preferences[selectedModel]=v}} />
 			{#if isGenerating}
 				<button
@@ -2533,24 +2532,10 @@ function sentTime(at: number) {
 	}
 	.dada-textarea::placeholder { color: #acadb1; }
 	.dada-composer-bar {
-		container-type: inline-size;
 		margin-top: 1.05em;
 		display: flex;
 		align-items: center;
 		gap: .7em;
-	}
-	.dada-composer-bar:has(.dada-image-size) .dada-quota-trigger { margin-right: 0; }
-	.dada-image-size {
-		flex: none;
-		margin-right: auto;
-		color: #f0f1f3;
-		font-size: .85em;
-		white-space: nowrap;
-		font-variant-numeric: tabular-nums;
-	}
-	.dada-image-size span { margin-left: .68em; color: #c6c8cd; }
-	@container (width < 560px) {
-		.dada-image-size span { display: none; }
 	}
 	.dada-attach,.dada-quota-trigger { border-radius: 50%;flex:none; }
  .dada-quota-trigger {margin-right:auto;--quota-size:clamp(23px,1.32em,29px);}
