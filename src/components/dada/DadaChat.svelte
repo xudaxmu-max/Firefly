@@ -100,6 +100,7 @@ const codeTimers = new WeakMap<
 	ReturnType<typeof setTimeout>
 >();
 let previewImage = $state<string | null>(null);
+let actualSize = $state(false);
 let renderedTick = $state(0);
 let fileError = $state("");
 
@@ -395,8 +396,10 @@ let fileDialog: HTMLDialogElement;
 let previewText = $state<Attachment | null>(null);
 const fileWarning = $derived(
 	attachments.some((f) => f.image) &&
-		(isImageModelSelected || !selectedModel.startsWith("gpt-"))
-		? "查看图片请先切换到 GPT 对话模型。"
+		(isImageModelSelected ||
+			(!selectedModel.startsWith("gpt-") &&
+				selectedModel !== "deepseek-v4.1-flash"))
+		? "查看图片请切换到 DeepSeek 或 GPT 对话模型。"
 		: "",
 );
 
@@ -720,6 +723,7 @@ async function handleMessagesClick(event: MouseEvent) {
 	if (!(target instanceof Element)) return;
 	const plot = target.closest(".dada-plot-zoom")?.querySelector("img");
 	if (plot) {
+		actualSize = false;
 		previewImage = plot.src;
 		return;
 	}
@@ -1081,7 +1085,7 @@ function sentTime(at: number) {
 									{/if}
 
 									{#if msg.content}
-										<div class="dada-markdown" use:inlineResults={!msg.streaming && !msg.error && !msg.truncated}>
+										<div class="dada-markdown" class:dada-streaming={msg.streaming} use:inlineResults={!msg.streaming && !msg.error && !msg.truncated}>
 											{@html msg.localFile ? renderCodeBlock(msg.content, msg.localFile.language) : renderMsg(msg.content, renderedTick)}
 											{#if msg.streaming}
 												<span class="dada-stream-cursor" aria-hidden="true"></span>
@@ -1195,8 +1199,13 @@ function sentTime(at: number) {
 			<button class="dada-lightbox-backdrop" type="button" aria-label="返回对话" tabindex="-1" onclick={() => { previewImage = null; }}></button>
 			{#if previewImage.startsWith("data:image/png;")}
 				<div class="dada-plot-scroll">
-					<img src={previewImage} alt="放大预览，可滑动查看" />
+					<button type="button" class:actualSize aria-label={actualSize ? "适应窗口" : "查看原始尺寸"} onclick={() => { actualSize = !actualSize; }}>
+						<img src={previewImage} alt="绘图预览，点击切换原始尺寸" />
+					</button>
 				</div>
+				<a class="dada-lightbox-save" href={previewImage} download="哒哒绘图.png" title="保存绘图" aria-label="保存绘图" data-no-swup>
+					{@render icon("download")}
+				</a>
 			{:else}
 				<button type="button" class="dada-lightbox-photo" aria-label="收起图片" onclick={() => { previewImage = null; }}>
 					<img src={previewImage} alt="放大预览" class="dada-lightbox-img" />
@@ -1278,7 +1287,7 @@ function sentTime(at: number) {
                     void addFiles(files);
                 }}
             />
-            <button class="dada-icon-btn dada-attach" type="button" aria-label="添加附件" title="添加文本、图片、PPT 或 Word 文档" disabled={isGenerating||reading} onclick={() => filePicker.click()}>
+            <button class="dada-icon-btn dada-attach" type="button" aria-label="添加附件" title="添加文本、图片、Excel、PPT 或 Word 文档" disabled={isGenerating||reading} onclick={() => filePicker.click()}>
                 {@render icon("plus")}
             </button>
             <button type="button" class="dada-icon-btn dada-quota-trigger" title={quotaTitle} aria-label={quotaTitle} onclick={openQuota}>
@@ -1759,8 +1768,95 @@ function sentTime(at: number) {
 	.dada-user-code { width: min(100%, 46em); min-width: 0; }
 	.dada-markdown :global(.dada-output) {
 		background: #202123;
-		border-top: 1px solid rgba(255,255,255,0.12);
 	}
+	.dada-markdown :global(.dada-codeblock [hidden]) { display: none !important; }
+	.dada-markdown :global(.dada-codeblock[data-preview] .dada-pre) {
+		max-height: min(54dvh, 36rem);
+	}
+	.dada-markdown.dada-streaming :global(.dada-pre) { max-height: min(34dvh, 16rem); }
+	.dada-markdown :global(.dada-codeblock[data-preview] .dada-codebar) {
+		gap: 6px;
+		padding: 7px 9px;
+	}
+	.dada-markdown :global(.dada-view-toggle) {
+		display: inline-flex;
+		padding: 3px;
+		gap: 2px;
+		border: 1px solid #ffffff15;
+		border-radius: 11px;
+		background: #101112;
+	}
+	.dada-markdown :global(.dada-view-toggle + .dada-codelang) {
+		margin: 0 auto 0 4px;
+		overflow: hidden;
+	}
+	.dada-markdown :global(.dada-preview-action) {
+		display: grid;
+		place-items: center;
+		color: #b8bac2;
+		background: transparent;
+		width: 36px;
+		height: 30px;
+		border-radius: 7px;
+		cursor: pointer;
+		transition: color .15s, background .15s;
+	}
+	.dada-markdown :global(.dada-preview-action:hover) { background: #ffffff12; color: white; }
+	.dada-markdown :global(.dada-preview-action[aria-pressed="true"]) {
+		background: #3c3d41;
+		box-shadow: 0 1px 3px #0005, inset 0 0 0 1px #ffffff12;
+		color: #fff;
+	}
+	.dada-markdown :global(.dada-codeblock[data-preview] .dada-code-copy) {
+		background: transparent;
+		border: 0;
+		color: #b8bac2;
+	}
+	.dada-markdown :global(.dada-codeblock[data-preview] .dada-code-copy:hover) {
+		background: #ffffff12;
+		color: #fff;
+	}
+	.dada-markdown :global(.dada-downloads) {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 8px;
+		margin-top: .8em;
+	}
+	.dada-markdown :global(.dada-downloads a) {
+		display: inline-flex;
+		align-items: center;
+		gap: 9px;
+		min-width: 0;
+		max-width: 100%;
+		padding: 10px 12px;
+		border: 1px solid #ffffff20;
+		border-radius: 12px;
+		background: #ffffff07;
+		color: #ececf0;
+		font-size: .86em;
+		line-height: 1.5;
+		text-decoration: none;
+	}
+	.dada-markdown :global(.dada-downloads strong) {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		font-weight: 500;
+	}
+	.dada-markdown :global(.dada-downloads small) { color: #acafb6; white-space: nowrap; }
+	.dada-markdown :global(.dada-downloads span) { color: #c5c8cf; flex: none; }
+	.dada-markdown :global(.dada-downloads a:hover) { background: #ffffff11; border-color: #ffffff40; }
+	@media (max-width: 540px) {
+		.dada-markdown :global(.dada-downloads:has(a + a)) {
+			display: grid;
+			grid-template-columns: repeat(2, minmax(0, 1fr));
+		}
+		.dada-markdown :global(.dada-downloads:has(a + a) a) { padding: 11px 9px; gap: 5px; }
+		.dada-markdown :global(.dada-downloads:has(a + a) small) { display: none; }
+		.dada-markdown :global(.dada-downloads span:last-child) { margin-left: auto; }
+	}
+	.dada-markdown :global(.dada-downloads a:focus-visible),
+	.dada-markdown :global(.dada-preview-action:focus-visible) { outline: 2px solid #c5dfff; }
 	.dada-markdown :global(.dada-output-title) {
 		color: #c9e0ff;
 		font-size: 0.8rem;
@@ -1774,7 +1870,7 @@ function sentTime(at: number) {
 		font: 0.86em/1.55 ui-monospace, monospace;
 		background: transparent;
 		color: #f5f6fa;
-		padding: 0 14px 13px;
+		padding: 12px 14px;
 		margin: 0;
 		max-height: 20rem;
 		overflow: auto;
@@ -1993,6 +2089,10 @@ function sentTime(at: number) {
 		padding: 0;
 		cursor: zoom-in;
 	}
+	.dada-markdown :global(.dada-plot-zoom .dada-output-image) {
+		max-height: min(62dvh, 760px);
+		object-fit: contain;
+	}
 	.dada-plot-scroll {
 		position: relative;
 		max-width: 94vw;
@@ -2003,9 +2103,12 @@ function sentTime(at: number) {
 	.dada-plot-scroll img {
 		display: block;
 		width: auto;
-		max-width: none;
+		max-width: 94vw;
 		max-height: 88dvh;
 	}
+	.dada-plot-scroll button { display: block; padding: 0; cursor: zoom-in; }
+	.dada-plot-scroll .actualSize { cursor: zoom-out; }
+	.dada-plot-scroll .actualSize img { max-width: none; max-height: none; }
 	.dada-lightbox {
 		position: fixed;
 		inset: 0;
@@ -2040,7 +2143,7 @@ function sentTime(at: number) {
 		object-fit: contain;
 	}
 
-	.dada-lightbox-close {
+	.dada-lightbox-save, .dada-lightbox-close {
 		position: fixed;
 		top: 20px;
 		right: 22px;
@@ -2054,6 +2157,8 @@ function sentTime(at: number) {
 		line-height: 1;
 		cursor: pointer;
 	}
+	.dada-lightbox-save { display: grid; place-items: center; right: 70px; }
+	.dada-lightbox-save .dada-glyph { width: 19px; height: 19px; }
 
 	/* Composer */
 	.dada-composer-dock {

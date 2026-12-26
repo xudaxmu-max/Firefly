@@ -124,9 +124,19 @@ function handleKeydown(event: KeyboardEvent) {
 			{/if}
 
 			<form class="dada-key-form" onsubmit={handleSubmit}>
-				<label for="dada-key-input" class="dada-key-label">
-					{accessKey ? "更换专属密钥" : "输入专属密钥"}
-				</label>
+				<div class="dada-quota-row">
+					<label for="dada-key-input" class="dada-key-label">
+						{accessKey ? "更换专属密钥" : "输入专属密钥"}
+					</label>
+					{#if accessKey}
+						<button type="button" class="dada-icon-btn" disabled={loading} onclick={onClearKey}
+							title="退出专属密钥，切回免费额度" aria-label="退出专属密钥，切回免费额度">
+							<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+								<path d="M10 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4m0-8h11m-4-4 4 4-4 4"/>
+							</svg>
+						</button>
+					{/if}
+				</div>
 				<div class="dada-key-input-row">
 					<input
 						bind:this={inputEl}
@@ -155,17 +165,6 @@ function handleKeydown(event: KeyboardEvent) {
 				{/if}
 			</form>
 
-			{#if accessKey}
-				<div class="dada-modal-footer">
-					<button
-						type="button"
-						class="dada-btn-ghost"
-						onclick={onClearKey}
-					>
-						清除密钥
-					</button>
-				</div>
-			{/if}
 		</div>
 	</div>
 {/if}
@@ -331,30 +330,6 @@ function handleKeydown(event: KeyboardEvent) {
 	.dada-alert-error {
 		background: rgba(248, 113, 113, 0.12);
 		border: 1px solid rgba(248, 113, 113, 0.32);
-		color: #fca5a5;
-	}
-
-	.dada-modal-footer {
-		display: flex;
-		justify-content: flex-end;
-		border-top: 1px solid rgba(255, 255, 255, 0.08);
-		padding-top: 12px;
-	}
-
-	.dada-btn-ghost {
-		border: 1px solid rgba(255, 255, 255, 0.12);
-		background: transparent;
-		color: rgba(255, 255, 255, 0.72);
-		font-size: 0.82rem;
-		padding: 7px 12px;
-		border-radius: 10px;
-		cursor: pointer;
-		transition: background 0.15s, color 0.15s, border-color 0.15s;
-	}
-
-	.dada-btn-ghost:hover {
-		background: rgba(248, 113, 113, 0.12);
-		border-color: rgba(248, 113, 113, 0.35);
 		color: #fca5a5;
 	}
 

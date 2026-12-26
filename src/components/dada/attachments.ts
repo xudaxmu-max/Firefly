@@ -1,6 +1,6 @@
 export type Attachment = { name: string; text?: string; image?: string };
 export const fileTypes =
-	".txt,.csv,.tsv,.md,.log,.json,.xml,.yaml,.yml,.js,.ts,.css,.py,.html,.htm,.pptx,.ppt,.docx,.jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp";
+	".txt,.csv,.tsv,.md,.log,.json,.xml,.yaml,.yml,.js,.ts,.css,.py,.html,.htm,.pptx,.ppt,.docx,.xlsx,.xls,.jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp";
 const decoder = new TextDecoder();
 const limit = 15000;
 
@@ -8,9 +8,7 @@ function check(condition: unknown): asserts condition {
 	if (!condition) throw Error("文件内容不完整、已加密或过大，请另存后再试");
 }
 
-async function readOffice(file: File, slides: boolean): Promise<string> {
-	// Read only the text-bearing ZIP entries. Bound output while decompressing.
-	const bytes = new Uint8Array(await file.arrayBuffer());
+function officeEntries(bytes: Uint8Array, select: (name: string) => boolean) {
 	const view = new DataView(bytes.buffer);
 	const u16 = (i: number) => view.getUint16(i, true);
 	const u32 = (i: number) => view.getUint32(i, true);
@@ -29,17 +27,14 @@ async function readOffice(file: File, slides: boolean): Promise<string> {
 		string,
 		{ start: number; method: number; length: number; size: number }
 	>();
+	let inflated = 0;
 	for (let i = 0; i < count; i++) {
 		check(u32(at) === 0x02014b50);
 		const n = u16(at + 28);
 		const name = decoder.decode(bytes.subarray(at + 46, at + 46 + n));
-		if (
-			slides
-				? /^ppt\/(slides\/slide\d+\.xml|presentation\.xml|_rels\/presentation\.xml\.rels)$/.test(
-						name,
-					)
-				: name === "word/document.xml"
-		) {
+		if (select(name)) {
+			inflated += u32(at + 24);
+			check(inflated <= 48 * 1024 * 1024);
 			check(!(u16(at + 8) & 1));
 			const local = u32(at + 42);
 			check(u32(local) === 0x04034b50);
@@ -53,12 +48,58 @@ async function readOffice(file: File, slides: boolean): Promise<string> {
 		}
 		at += 46 + n + u16(at + 30) + u16(at + 32);
 	}
+	return entries;
+}
+
+async function readWorkbook(file: File, modern: boolean) {
+	const buffer = await file.arrayBuffer();
+	if (modern) {
+		const entries = officeEntries(new Uint8Array(buffer), () => true);
+		check(entries.has("xl/workbook.xml"));
+	} else {
+		check(new DataView(buffer).getUint32(0, true) === 0xe011cfd0);
+	}
+	// Only load the spreadsheet parser when an Excel attachment is selected.
+	const worker = new Worker(new URL("./sheets.worker.ts", import.meta.url), {
+		type: "module",
+	});
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	try {
+		return await new Promise<string>((resolve, reject) => {
+			timer = setTimeout(
+				() => reject(Error("表格读取超时，请拆分工作簿后再试")),
+				15000,
+			);
+			worker.onerror = () => reject(Error("表格解析器加载失败，请刷新后再试"));
+			worker.onmessage = ({ data }) => {
+				if (data.error) reject(Error(data.error));
+				else resolve(data.text);
+			};
+			worker.postMessage({ buffer, limit }, [buffer]);
+		});
+	} finally {
+		clearTimeout(timer);
+		worker.terminate();
+	}
+}
+
+async function readOffice(file: File, slides: boolean): Promise<string> {
+	// Read only the text-bearing ZIP entries. Bound output while decompressing.
+	const entries = officeEntries(
+		new Uint8Array(await file.arrayBuffer()),
+		(name) =>
+			slides
+				? /^ppt\/(slides\/slide\d+\.xml|presentation\.xml|_rels\/presentation\.xml\.rels)$/.test(
+						name,
+					)
+				: name === "word/document.xml",
+	);
 	let budget = 16 * 1024 * 1024;
 	async function parse(name: string) {
 		const e = entries.get(name);
 		check(
 			e &&
-				e.start + e.length <= bytes.length &&
+				e.start + e.length <= file.size &&
 				e.size <= budget &&
 				[0, 8].includes(e.method),
 		);
@@ -246,6 +287,8 @@ export async function readAttachment(file: File): Promise<Attachment> {
 	if (ext === "pptx" || ext === "docx")
 		text = await readOffice(file, ext === "pptx");
 	else if (ext === "ppt") text = legacySlides(await file.arrayBuffer());
+	else if (ext === "xlsx" || ext === "xls")
+		text = await readWorkbook(file, ext === "xlsx");
 	else if (
 		file.type.startsWith("text/") ||
 		fileTypes.split(",").includes("." + ext)
@@ -258,7 +301,8 @@ export async function readAttachment(file: File): Promise<Attachment> {
 			text = new TextDecoder("gb18030").decode(bytes);
 		}
 		check(!text.includes("\0"));
-	} else throw Error("请选择文本、PPT、PPTX、DOCX、PNG、JPEG 或 WebP 文件");
+	} else
+		throw Error("请选择文本、Excel、PPT、PPTX、DOCX、PNG、JPEG 或 WebP 文件");
 	if (!text.trim()) throw Error("未提取到文字，请将需要查看的页面作为图片添加");
 	if (text.length > limit) throw Error("附件文字超过 15000 字，请拆分后再试");
 	return { name, text: text.trim() };

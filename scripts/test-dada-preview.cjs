@@ -21,13 +21,16 @@ plt.show()`;
 const chart = `import matplotlib.pyplot as plt
 plt.plot([-1, 0, 1], [1, 0, 1])
 plt.title("二次函数")
+plt.savefig("/mnt/data/chart.pdf")
+plt.savefig("chart.png", dpi=300)
 plt.show()`;
 const slow = `import asyncio
 await asyncio.sleep(16)
 print("done <&>")`;
-const content = [animated, chart, slow]
-	.map((code) => ["```python", code, "```"].join("\n"))
-	.join("\n\n");
+const content =
+	[animated, chart, slow]
+		.map((code) => ["```python", code, "```"].join("\n"))
+		.join("\n\n") + "\n\n```html\n<h1>预览</h1>\n```";
 
 async function checkCopy(page, button, text) {
 	await button.tap();
@@ -95,10 +98,35 @@ async function main() {
 				return img.src.split(",")[1];
 			});
 			const png = Buffer.from(data, "base64");
+			if (index === 1) assert.ok(png.readUInt32BE(16) >= 1800);
 			const chunk = png.indexOf("acTL");
 			assert.equal(chunk < 0 ? 1 : png.readUInt32BE(chunk + 4), expected);
 		}
+		const card = page.locator('[data-preview="python"]').first();
+		assert.ok(await card.locator(".dada-pre").isHidden());
+		await card.getByTitle("查看代码").tap();
+		assert.ok(await card.locator(".dada-pre").isVisible());
+		assert.ok(await outputs.first().isHidden());
+		await card.getByTitle("查看运行结果").tap();
+		assert.ok(await outputs.first().isVisible());
+		const files = page.locator(".dada-downloads a");
+		assert.deepEqual(
+			(await files.evaluateAll((nodes) => nodes.map((n) => n.download))).sort(),
+			["chart.pdf", "chart.png", "绘图-1.png", "网页.html"].sort(),
+		);
+		const opened = page.waitForEvent("popup");
+		await page.getByTitle("在新窗口打开网页").tap();
+		const tab = await opened;
+		await tab.frameLocator("iframe").getByText("预览").waitFor();
+		assert.equal(
+			await tab.locator("iframe").getAttribute("sandbox"),
+			"allow-scripts",
+		);
+		assert.equal(await tab.evaluate(() => window.opener === null), true);
+		await tab.close();
 		await outputs.first().locator(".dada-plot-zoom").tap();
+		await page.getByLabel("查看原始尺寸").tap();
+		assert.ok(await page.locator(".dada-lightbox-save").isVisible());
 		await page.locator(".dada-lightbox-close").tap();
 		const code = page.locator(".dada-code-copy").first();
 		const reply = page.locator(".dada-msg-action-btn").first();
@@ -127,7 +155,7 @@ async function main() {
 		}
 		assert.equal(requests, 0);
 		console.log(
-			"Chinese charts, animation, timeout, zoom and clipboard checks passed.",
+			"Chinese charts, animation, downloads, sandboxed tab, toggle, timeout, zoom and clipboard checks passed.",
 		);
 	} finally {
 		await browser.close();

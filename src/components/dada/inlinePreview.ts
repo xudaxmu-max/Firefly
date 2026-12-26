@@ -1,4 +1,10 @@
 import plotSetup from "./matplotlibPreview.py?raw";
+import {
+	appendResult,
+	createDownloads,
+	filePattern,
+	setupViews,
+} from "./previewControls";
 import pythonWorker from "./python.worker.js?raw";
 
 const cdn = "https://cdn.jsdelivr.net/pyodide/v0.27.7/full/";
@@ -14,12 +20,16 @@ addEventListener("message", function init(ev) {
  const url = URL.createObjectURL(new Blob([ev.data.worker], {type:"text/javascript"}));
  const worker = new Worker(url);
  worker.onerror = () => port.postMessage({kind:"error",value:"Python 环境加载失败，请检查网络。"});
- worker.onmessage = event => port.postMessage(event.data);
+ worker.onmessage = event => {
+   const data = event.data;
+   port.postMessage(data, data?.bytes?.buffer instanceof ArrayBuffer ? [data.bytes.buffer] : []);
+ };
  port.onmessage = ({data}) => {
    if (data?.font) worker.postMessage(data.font, [data.font]);
    else { worker.terminate(); URL.revokeObjectURL(url); }
  };
- worker.postMessage({source:ev.data.source, plotSetup:ev.data.plotSetup});
+ const {source, plotSetup, extensions, office} = ev.data;
+ worker.postMessage({source, plotSetup, extensions, office}, office.wheels);
 });
 </script>`;
 
@@ -36,7 +46,7 @@ function createFrame(title: string) {
 	return frame;
 }
 
-function htmlPreview(source: string, panel: HTMLElement) {
+function htmlPreview(source: string) {
 	const frame = createFrame("HTML 预览");
 	frame.className = "dada-html-output";
 	frame.srcdoc = `<!doctype html><meta charset="utf-8">
@@ -45,17 +55,81 @@ function htmlPreview(source: string, panel: HTMLElement) {
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>body{overflow-wrap:anywhere}img,svg,canvas,video{max-width:100%}</style>
 ${source}`;
-	panel.append(frame);
+	return frame;
 }
 
-// Keep a reader who is already at the bottom with the new output.
-// Never take someone away from an earlier part of the conversation.
-function appendResult(panel: HTMLElement, child: HTMLElement) {
-	const area = panel.closest<HTMLElement>(".dada-messages-scroll");
-	const follow =
-		area && area.scrollHeight - area.scrollTop - area.clientHeight < 90;
-	panel.append(child);
-	if (area && follow) area.scrollTop = area.scrollHeight;
+function openPreview(source: string, status: HTMLElement) {
+	const tab = window.open("about:blank", "_blank");
+	if (!tab) {
+		status.textContent = "请允许此站点打开新窗口。";
+		status.hidden = false;
+		return;
+	}
+	// Never navigate to an HTML blob at the blog's origin. Both views keep
+	// user code inside the same opaque, offline frame.
+	tab.opener = null;
+	tab.document.title = "网页预览 · 哒哒";
+	tab.document.body.style.margin = "0";
+	const frame = htmlPreview(source);
+	frame.style.cssText = "display:block;width:100%;height:100dvh;border:0";
+	tab.document.body.replaceChildren(frame);
+	status.hidden = true;
+}
+
+function showPlot(
+	panel: HTMLElement,
+	src: string,
+	alt: string,
+	signal: AbortSignal,
+) {
+	const image = new Image();
+	image.className = "dada-output-image";
+	image.alt = alt;
+	image.onload = () => {
+		if (signal.aborted || !panel.isConnected) return;
+		const zoom = document.createElement("button");
+		zoom.type = "button";
+		zoom.className = "dada-plot-zoom";
+		zoom.setAttribute("aria-label", `放大查看${image.alt}`);
+		zoom.append(image);
+		appendResult(panel, zoom);
+	};
+	image.src = src;
+}
+
+// Pyodide 0.27.7 lacks these pure-Python libraries. The page chooses fixed
+// same-site wheels before execution; neither generated code nor the frame can
+// request arbitrary files. Wheels are unmodified PyPI releases with licenses.
+async function officeLibraries(source: string, signal: AbortSignal) {
+	const files: string[] = [];
+	const slides = /\bpptx\b/.test(source);
+	const docs = /\bdocx\b/.test(source);
+	if (/\bopenpyxl\b|\.(?:read_excel|to_excel|ExcelWriter)\s*\(/.test(source)) {
+		files.push(
+			"et_xmlfile-2.0.0-py3-none-any.whl",
+			"openpyxl-3.1.5-py2.py3-none-any.whl",
+		);
+	}
+	if (slides || /\bxlsxwriter\b/.test(source))
+		files.push("xlsxwriter-3.2.5-py3-none-any.whl");
+	if (slides) files.push("python_pptx-1.0.2-py3-none-any.whl");
+	if (docs) files.push("python_docx-1.2.0-py3-none-any.whl");
+	const wheels = await Promise.all(
+		files.map(async (file) => {
+			const res = await fetch(`/dada/python/${file}`, {
+				credentials: "omit",
+				redirect: "error",
+				cache: "force-cache",
+				signal,
+			});
+			if (!res.ok) throw new Error();
+			return res.arrayBuffer();
+		}),
+	);
+	return {
+		wheels,
+		dependencies: slides || docs ? "import lxml, typing_extensions, PIL\n" : "",
+	};
 }
 
 // A fresh worker per block prevents one program from changing another's globals.
@@ -65,6 +139,7 @@ function runPython(
 	panel: HTMLElement,
 	status: HTMLElement,
 	signal: AbortSignal,
+	download: ReturnType<typeof createDownloads>,
 ) {
 	return new Promise<void>((resolve) => {
 		if (signal.aborted) return resolve();
@@ -74,6 +149,9 @@ function runPython(
 		const log = document.createElement("pre");
 		log.className = "dada-output-text";
 		let plots = 0;
+		let files = 0;
+		let savedPng = 0;
+		const previews: string[] = [];
 		let closed = false;
 		let ready = false;
 		let fontRequested = false;
@@ -154,22 +232,56 @@ function runPython(
 						!/^iVBORw0KGgo[A-Za-z0-9+/=]+$/.test(value)
 					)
 						break;
-					const image = new Image();
-					image.className = "dada-output-image";
 					animated ||= data.animated === true;
 					plots++;
-					image.alt = `Python ${data.animated ? "动画" : "绘图"} ${plots}`;
-					// Wait for the final dimensions before following the bottom edge.
-					image.onload = () => {
-						if (!panel.isConnected) return;
-						const zoom = document.createElement("button");
-						zoom.type = "button";
-						zoom.className = "dada-plot-zoom";
-						zoom.setAttribute("aria-label", `放大查看${image.alt}`);
-						zoom.append(image);
-						appendResult(panel, zoom);
-					};
-					image.src = `data:image/png;base64,${value}`;
+					showPlot(
+						panel,
+						`data:image/png;base64,${value}`,
+						`Python ${data.animated ? "动画" : "绘图"} ${plots}`,
+						signal,
+					);
+					previews.push(value);
+					break;
+				}
+				case "file": {
+					const { name, bytes } = data;
+					if (
+						!ready ||
+						typeof name !== "string" ||
+						name.length > 255 ||
+						!filePattern.test(name) ||
+						!(bytes instanceof Uint8Array) ||
+						!(bytes.buffer instanceof ArrayBuffer) ||
+						bytes.byteLength !== bytes.buffer.byteLength ||
+						!bytes.length ||
+						bytes.length > 16 * 1024 * 1024
+					)
+						break;
+					if (download(name, bytes.buffer)) {
+						files++;
+						if (/\.png$/i.test(name)) {
+							savedPng++;
+							// savefig followed by close() leaves no open figure for show().
+							if (
+								!plots &&
+								savedPng === 1 &&
+								bytes.length >= 24 &&
+								new DataView(bytes.buffer).getUint32(0) === 0x89504e47
+							) {
+								const reader = new FileReader();
+								reader.onload = () => {
+									if (typeof reader.result === "string" && !signal.aborted)
+										showPlot(panel, reader.result, name, signal);
+								};
+								reader.readAsDataURL(
+									new Blob([bytes.buffer], { type: "image/png" }),
+								);
+							}
+						}
+					} else if (!log.isConnected) {
+						log.textContent = "生成的文件过多或过大，部分文件未列出。";
+						appendResult(panel, log);
+					}
 					break;
 				}
 				case "text":
@@ -181,6 +293,12 @@ function runPython(
 						finish(ready ? "Python 运行出错" : "Python 环境加载失败", true);
 					break;
 				case "done":
+					// Preserve original savefig files. Also offer plots rendered only by show().
+					for (const [index, png] of previews.entries()) {
+						if (!animated && index < savedPng) continue;
+						const bytes = Uint8Array.from(atob(png), (c) => c.charCodeAt(0));
+						download(`绘图-${index + 1}.png`, bytes);
+					}
 					finish(
 						animated
 							? "Python 动画"
@@ -188,18 +306,32 @@ function runPython(
 								? "Python 绘图"
 								: log.textContent
 									? "Python 输出"
-									: "运行完成，没有可显示的输出",
+									: files
+										? "文件已生成，可在回复末尾下载"
+										: "运行完成，没有可显示的输出",
 					);
+					if (plots || log.textContent) status.hidden = true;
 					break;
 			}
 		};
-		frame.onload = () => {
-			if (!closed)
+		frame.onload = async () => {
+			try {
+				const office = await officeLibraries(source, resources.signal);
+				if (closed) return;
 				frame.contentWindow?.postMessage(
-					{ source, worker: pythonWorker, plotSetup },
+					{
+						source,
+						office,
+						worker: pythonWorker,
+						plotSetup,
+						extensions: filePattern.source,
+					},
 					"*",
-					[port2],
+					[port2, ...office.wheels],
 				);
+			} catch {
+				finish("文档生成组件加载失败，请刷新后重试。", true);
+			}
 		};
 		frame.srcdoc = pythonDocument;
 		panel.append(frame);
@@ -213,14 +345,20 @@ export function inlineResults(
 ): { update(next: boolean): void; destroy(): void } {
 	let complete = initial;
 	let abort = new AbortController();
+	let download = createDownloads(node, abort.signal);
 	function scan() {
 		if (!complete || abort.signal.aborted) return;
 		for (const block of node.querySelectorAll<HTMLElement>(
-			".dada-codeblock[data-preview]",
+			".dada-codeblock[data-preview], .dada-codeblock[data-export]",
 		)) {
-			if (block.querySelector(".dada-output")) continue;
+			if (block.dataset.processed) continue;
 			const source = block.querySelector("code")?.textContent;
 			if (!source?.trim()) continue;
+			block.dataset.processed = "true";
+			if (block.dataset.export) {
+				download(`数据.${block.dataset.export}`, source);
+				continue;
+			}
 			const panel = document.createElement("div");
 			panel.className = "dada-output";
 			const status = document.createElement("div");
@@ -233,14 +371,19 @@ export function inlineResults(
 				continue;
 			}
 			if (block.dataset.preview === "html") {
-				status.textContent = "HTML 预览";
-				htmlPreview(source, panel);
+				status.hidden = true;
+				panel.append(htmlPreview(source));
+				setupViews(block, panel, () => openPreview(source, status));
+				download("网页.html", source);
 			} else {
+				setupViews(block, panel);
 				status.textContent = "等待运行 Python…";
+				const signal = abort.signal;
+				const add = download;
 				queue = queue
 					.then(() =>
 						panel.isConnected
-							? runPython(source, panel, status, abort.signal)
+							? runPython(source, panel, status, signal, add)
 							: undefined,
 					)
 					.catch(() => {
@@ -251,10 +394,11 @@ export function inlineResults(
 	}
 	// Svelte can replace the HTML after lazy-loaded KaTeX resolves.
 	const changes = new MutationObserver(() => {
-		if (!node.querySelector(".dada-output")) {
+		if (!node.querySelector(".dada-codeblock[data-processed]")) {
 			// An iframe detached during package loading will never reply.
 			abort.abort();
 			abort = new AbortController();
+			download = createDownloads(node, abort.signal);
 		}
 		scan();
 	});

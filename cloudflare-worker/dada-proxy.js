@@ -746,8 +746,7 @@ async function handleChat(request, env, ctx, corsHeaders) {
 		if (pictures !== undefined) {
 			if (
 				role !== "user" ||
-				isXmuRoute ||
-				!/^gpt-(?!image-)/.test(requestedModel) ||
+				(!isCampusDeepSeek && (isXmuRoute || !/^gpt-(?!image-)/.test(requestedModel))) ||
 				!Array.isArray(pictures) ||
 				pictures.length + pictureCount > 4 ||
 				pictures.some(
@@ -758,7 +757,7 @@ async function handleChat(request, env, ctx, corsHeaders) {
 				)
 			) {
 				return jsonResponse(
-					{ error: "请选用支持图片的 GPT 对话模型，每次最多附 4 张有效图片。" },
+					{ error: "请选择 DeepSeek 或 GPT 对话模型，每次最多附 4 张有效图片。" },
 					400,
 					corsHeaders,
 				);
@@ -791,9 +790,13 @@ async function handleChat(request, env, ctx, corsHeaders) {
 		);
 	}
 
-	const systemPrompt = String(
+	let systemPrompt = String(
 		env.SYSTEM_PROMPT || DEFAULT_SYSTEM_PROMPT,
 	).trim();
+	const requestText = trimmedMessages.at(-1).content.split("【附件 ", 1)[0];
+	if (/绘制|画|作图|图表|生成|导出|下载|文件|网页|表格|excel|xlsx|csv|ppt|pdf|docx|html|plot|download/i.test(requestText)) {
+		systemPrompt += "\n若用户要求制作可下载文件或绘图，请用一个完整的 python 代码块在浏览器 Pyodide 中生成，保存到当前目录或 /mnt/data，使用标准库、matplotlib 或 openpyxl 等可用包，绘图时调用 plt.show()。制作网页用一个自包含的 html 代码块，内联样式和脚本，不能联网。页面会自动展示实际产出的文件，请勿编造下载链接。";
+	}
 	const upstreamMessages = systemPrompt
 		? [{ role: "system", content: systemPrompt }, ...trimmedMessages]
 		: trimmedMessages;
@@ -1201,6 +1204,13 @@ async function handleChat(request, env, ctx, corsHeaders) {
 							"厦大校内节点当前离线（站长校内电脑未开机或未连校园网），请在输入框下方切换为 GPT-5.4 mini 等云端模型继续对话。",
 					},
 					503,
+					corsHeaders,
+				);
+			}
+			if (isCampusDeepSeek && pictureCount && [400, 415, 422].includes(upstreamRes.status)) {
+				return jsonResponse(
+					{ error: "校内 DeepSeek 未接受这次图片请求。请尝试单张小图，或手动切换到支持识图的 GPT 对话模型。" },
+					400,
 					corsHeaders,
 				);
 			}

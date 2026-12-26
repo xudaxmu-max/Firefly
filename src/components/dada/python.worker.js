@@ -45,7 +45,46 @@ async function installFont(py) {
 	py.FS.writeFile("/tmp/NotoSansSC-Regular.otf", new Uint8Array(bytes));
 }
 
-self.onmessage = async ({ data: { source, plotSetup } }) => {
+// Only the disposable working directory belongs to this run. Never follow links
+// to packages, fonts, device files or parent directories.
+const workDir = "/mnt/data";
+function collectFiles(fs, allowed) {
+	let left = 32 * 1024 * 1024;
+	let slots = 12;
+	let visited = 0;
+	let skipped = false;
+	function visit(dir, depth) {
+		if (!fs.isDir(fs.lstat(dir).mode)) return;
+		for (const name of fs.readdir(dir)) {
+			if (name.startsWith(".") || name === "__pycache__") continue;
+			if (++visited > 512) {
+				skipped = true;
+				return;
+			}
+			const path = `${dir}/${name}`;
+			const { mode, size } = fs.lstat(path);
+			if (fs.isDir(mode) && depth < 3) visit(path, depth + 1);
+			if (!fs.isFile(mode) || !size || !allowed.test(name)) continue;
+			if (!slots || size > Math.min(left, 16 * 1024 * 1024)) {
+				skipped = true;
+				continue;
+			}
+			left -= size;
+			slots--;
+			const bytes = fs.readFile(path);
+			postMessage({ kind: "file", name, bytes }, [bytes.buffer]);
+		}
+	}
+	visit(workDir, 0);
+	if (skipped)
+		printLine(
+			"部分文件超过下载上限。每次最多 12 个文件，单个 16 MB，合计 32 MB。",
+		);
+}
+
+self.onmessage = async ({
+	data: { source, plotSetup, extensions, office },
+}) => {
 	self.onmessage = null;
 	try {
 		if (typeof WebAssembly === "undefined") {
@@ -59,7 +98,14 @@ self.onmessage = async ({ data: { source, plotSetup } }) => {
 			stdout: printLine,
 			stderr: printLine,
 		});
-		await loadImports(py, source);
+		await loadImports(py, office.dependencies + source);
+		if (office.wheels.length) {
+			const extractDir = "/tmp/dada-libs";
+			py.FS.mkdirTree(extractDir);
+			for (const wheel of office.wheels)
+				py.unpackArchive(wheel, "zip", { extractDir });
+			py.runPython('__import__("sys").path.insert(0, "/tmp/dada-libs")');
+		}
 		// On mobile, keep the initial import out of the code execution time limit.
 		if (py.loadedPackages.sympy) py.runPython('__import__("sympy")').destroy();
 		const plotting = !!py.loadedPackages.matplotlib;
@@ -75,6 +121,8 @@ self.onmessage = async ({ data: { source, plotSetup } }) => {
 			plots = py.runPython("dict()");
 			await py.runPythonAsync(plotSetup, { globals: plots });
 		}
+		py.FS.mkdirTree(workDir);
+		py.FS.chdir(workDir);
 		running = true;
 		postMessage({ kind: "ready", plotting });
 		const result = await py.runPythonAsync(source, { filename: "dada.py" });
@@ -84,6 +132,7 @@ self.onmessage = async ({ data: { source, plotSetup } }) => {
 		}
 		if (result != null && !plotting) printLine(String(result));
 		result?.destroy?.();
+		collectFiles(py.FS, new RegExp(extensions, "i"));
 		postMessage({ kind: "done" });
 	} catch (e) {
 		const detail = String(e?.message ?? e)

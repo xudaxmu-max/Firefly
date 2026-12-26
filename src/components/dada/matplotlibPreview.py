@@ -1,4 +1,4 @@
-"""Matplotlib bridge in a fresh Pyodide worker. Only raster images leave Python."""
+"""Raster previews in a fresh Pyodide worker, independent of saved originals."""
 
 import base64
 import io
@@ -160,10 +160,15 @@ def show(*args, **kwargs):
         if anim is not None:
             image = render_animation(fig, anim)
         else:
-            buf = io.BytesIO()
-            fig.savefig(buf, format="png", dpi=min(140, 1800 / max(fig.get_size_inches())))
-            image = buf.getvalue()
-            if len(image) > 4_500_000:
+            width, height = fig.get_size_inches()
+            dpi = min(300, 3600 / max(width, height), (8_000_000 / (width * height)) ** 0.5)
+            for scale in (1, 0.72, 0.5):
+                buf = io.BytesIO()
+                fig.savefig(buf, format="png", dpi=dpi * scale)
+                image = buf.getvalue()
+                if len(image) <= 4_500_000:
+                    break
+            else:
                 raise ValueError("绘图数据过大，请降低画布分辨率。")
         send(kind="plot", animated=anim is not None, value=base64.b64encode(image).decode("ascii"))
     plt.close("all")
