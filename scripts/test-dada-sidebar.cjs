@@ -77,7 +77,9 @@ async function check(browser, width, height) {
 	if (process.env.DADA_TEST_SCREENSHOTS) {
 		await sidebar.screenshot({ path: `sidebar-${width}.png` });
 	}
-	await actions.getByLabel("重命名会话").click();
+	await actions.getByRole("button").click();
+	const menu = page.getByRole("dialog", { name: "会话操作" });
+	await menu.getByRole("menuitem", { name: "重命名" }).click();
 	await row.getByRole("textbox").fill("侧栏检查");
 	await page.keyboard.press("Enter");
 	await tools.nth(1).click();
@@ -98,9 +100,10 @@ async function check(browser, width, height) {
 	const last = rows.last();
 	await last.scrollIntoViewIfNeeded();
 	if (!mobile) await last.hover();
-	await last.getByLabel("删除会话", { exact: true }).click();
+	await last.getByRole("button", { name: /更多操作/ }).click();
+	await menu.getByRole("menuitem", { name: "删除" }).click();
 	assert.equal(await rows.count(), 48);
-	await last.getByLabel("确认删除会话").click();
+	await menu.getByRole("button", { name: "确认删除" }).click();
 	assert.equal(await rows.count(), 47);
 	await sidebar.getByLabel("收起侧栏").click();
 	await sidebar.waitFor({ state: "hidden" });
@@ -113,6 +116,71 @@ async function check(browser, width, height) {
 	console.log("Sidebar passed", width, height);
 }
 
+async function checkMenu(browser) {
+	const context = await browser.newContext({ viewport:{width:1440,height:900},serviceWorkers:"block" });
+	await context.route("**/api/balance", r => r.fulfill({json:{mode:"free",free_limit:15,free_remaining:3}}));
+	await context.route("**/api/chat", r => r.abort());
+	const page=await context.newPage();
+	page.setDefaultTimeout(5500);
+	await page.addInitScript(()=>{
+		Object.defineProperty(navigator,"clipboard",{value:{writeText: async text=>{window.testCopy=text;}}});
+		if (localStorage.getItem("dada_sessions_v1")) return;
+		localStorage.setItem("dada_sessions_v1", JSON.stringify(["方案","实验"].map((title,i)=>({
+			id:"case"+i,title,createdAt:99-i,updatedAt:99-i,
+			messages:[{id:"u",role:"user",content:"问题",attachments:[{name:"内部",text:"hidden-file"}]},
+				{id:"a",role:"assistant",content:"回答",reasoning:"hidden-note"}]
+		}))));
+		localStorage.setItem("dada_active_session_v1","case0");
+	});
+	await page.goto(url,{waitUntil:"domcontentloaded"});
+	const row = page.locator(".dada-history-main").filter({hasText:"实验"}).first();
+	const menu=page.getByRole("dialog",{name:"会话操作"});
+	const open=async label=>{
+		await row.click({button:"right"});
+		assert.equal(await menu.locator("kbd,[aria-keyshortcuts]").count(),0);
+		await menu.getByRole("menuitem",{name:label,exact:true}).click();
+	};
+	await open("置顶");
+	await page.getByRole("button",{name:"置顶",exact:true}).waitFor();
+	await open("取消置顶");
+	await open("标记为未读");
+	await row.locator(".unread-dot").waitFor();
+	await page.reload({waitUntil:"domcontentloaded"});
+	await row.locator(".unread-dot").waitFor();
+	await open("分享");
+	const preview=await menu.getByLabel("分享预览").inputValue();
+	assert.ok(preview.includes("问题")&&preview.includes("回答")&&!preview.includes("hidden-"));
+	await page.keyboard.press("Escape");
+	await menu.getByRole("menuitem",{name:"复制",exact:true}).click();
+	await menu.getByText("最后一条回复").click();
+	assert.equal(await page.evaluate(()=>window.testCopy),"回答");
+	for (const [action,kind] of [["移至项目","项目"],["移至分区","分区"]]){
+		await open(action);
+		await menu.getByLabel(kind+"名称").fill("新"+kind);
+		await page.keyboard.press("Enter");
+		await page.getByRole("button",{name:"新"+kind,exact:true}).waitFor();
+	}
+	await open("归档");
+	await page.getByRole("button",{name:"已归档",exact:true}).click();
+	await open("取消归档");
+	await row.waitFor();
+	const popup=context.waitForEvent("page",{timeout:8500});
+	await open("在新窗口中打开");
+	const other=await popup;
+	await other.locator(".dada-history-active").filter({hasText:"实验"}).waitFor({timeout:8500});
+	assert.equal(await other.evaluate(()=>window.opener===null),true);
+	await other.close();
+	await row.locator(".unread-dot").waitFor({state:"detached"});
+	await open("分叉");
+	await page.locator(".dada-history-active").filter({hasText:"分叉"}).waitFor();
+	const saved=await page.evaluate(()=>JSON.parse(localStorage.getItem("dada_sessions_v1")));
+	assert.equal(saved.length,3);
+	assert.equal(saved[0].messages[0].attachments[0].text,"hidden-file");
+	assert.notEqual(saved[0].messages[0].id,saved[1].messages[0].id);
+	await context.close();
+	console.log("PASS session menu, private share, copy, grouping, unread, archive, new window and branch");
+}
+
 async function main() {
 	const browser = await chromium.launch({
 		executablePath: process.env.DADA_TEST_CHROMIUM || undefined,
@@ -122,6 +190,7 @@ async function main() {
 		await check(browser, 1024, 720);
 		await check(browser, 390, 844);
 		await check(browser, 320, 568);
+		await checkMenu(browser);
 	} finally {
 		await browser.close();
 	}

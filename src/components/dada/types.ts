@@ -18,6 +18,10 @@ export interface DadaMessage {
 export interface DadaSession {
 	id: string;
 	title: string;
+	pinned?: boolean;
+	unread?: boolean;
+	archived?: boolean;
+	group?: { kind: "project" | "section"; name: string };
 	messages: DadaMessage[];
 	model?: string;
 	createdAt: number;

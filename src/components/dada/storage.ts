@@ -79,8 +79,11 @@ export function loadSessions(): DadaSession[] {
 	}
 }
 
-export function saveSessions(sessions: DadaSession[]): void {
-	if (!hasStorage()) return;
+export function saveSessions(
+	sessions: DadaSession[],
+	preserveFiles = false,
+): boolean {
+	if (!hasStorage()) return false;
 	const sanitized = sortSessions(sessions).map((session) => ({
 		...session,
 		messages: session.messages.map((msg) => ({
@@ -93,7 +96,10 @@ export function saveSessions(sessions: DadaSession[]): void {
 			STORAGE_KEYS.sessions,
 			JSON.stringify(sanitized),
 		);
+		return true;
 	} catch {
+		// A branch or sidebar edit must never evict an existing attachment.
+		if (preserveFiles) return false;
 		// 若 base64 图片导致 localStorage 超限，从最旧会话起逐步剥离图片以保住文字记录
 		const pruned = sanitized.map((s) => ({
 			...s,
@@ -117,11 +123,12 @@ export function saveSessions(sessions: DadaSession[]): void {
 					STORAGE_KEYS.sessions,
 					JSON.stringify(pruned),
 				);
-				return;
+				return true;
 			} catch {
 				// continue stripping older sessions
 			}
 		}
+		return false;
 	}
 }
 

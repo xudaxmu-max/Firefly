@@ -6,6 +6,7 @@ import {
 	DEFAULT_FREE_DAILY_LIMIT,
 	FALLBACK_MODELS,
 	STARTER_PROMPTS,
+	STORAGE_KEYS,
 } from "./config";
 import { inlineResults } from "./inlinePreview";
 import KeyQuotaModal from "./KeyQuotaModal.svelte";
@@ -13,6 +14,15 @@ import ModelPicker from "./ModelPicker.svelte";
 import { preloadKatex, renderCodeBlock, renderMarkdown } from "./markdown";
 import QuotaRing from "./QuotaRing.svelte";
 import { quotaView } from "./quota";
+import SessionIcon from "./SessionIcon.svelte";
+import SessionMenu from "./SessionMenu.svelte";
+import {
+	groupKey,
+	type MenuPosition,
+	type Operation,
+	openChatWindow,
+	sessionGroups,
+} from "./sessionMenu";
 import {
 	createEmptySession,
 	createId,
@@ -71,16 +81,145 @@ let query = $state("");
 let searchField: HTMLInputElement;
 let filePicker: HTMLInputElement;
 const imageModel = $derived(models.find((m) => /^gpt-image-/i.test(m.id)));
-const recent = $derived.by(() => {
-	const term = query.trim().toLowerCase();
-	return sessions.filter(
-		(s) =>
-			s.messages.length > 0 &&
-			(!term ||
-				s.title.toLowerCase().includes(term) ||
-				s.messages.some((m) => m.content?.toLowerCase().includes(term))),
+let menu = $state<MenuPosition | null>(null);
+const menuSession = $derived(
+	menu ? sessions.find((s) => s.id === menu?.id) : undefined,
+);
+const historyGroups = $derived(sessionGroups(sessions, query));
+let folded = $state<Record<string, boolean>>({ archive: true });
+let notice = $state("");
+let noticeTimer: ReturnType<typeof setTimeout>;
+
+function notifyHistory(message: string) {
+	clearTimeout(noticeTimer);
+	notice = message;
+	noticeTimer = setTimeout(() => {
+		notice = "";
+	}, 2300);
+}
+function storeHistory(next: DadaSession[]) {
+	if (!saveSessions(next, true)) {
+		notifyHistory("本机存储空间不足，未保存更改。");
+		return false;
+	}
+	sessions = next;
+	return true;
+}
+function changeSession(id: string, patch: Partial<DadaSession>) {
+	return storeHistory(
+		sessions.map((s) => (s.id === id ? { ...s, ...patch } : s)),
 	);
-});
+}
+
+function openMenu(event: MouseEvent, id: string) {
+	event.preventDefault();
+	const target = event.currentTarget as HTMLElement;
+	const rect = target.getBoundingClientRect();
+	const point =
+		event.type === "contextmenu" && (event.clientX || event.clientY);
+	if (point)
+		target
+			.querySelector<HTMLElement>(".dada-history-main")
+			?.focus({ preventScroll: true });
+	menu = {
+		id,
+		x: point ? event.clientX : rect.right - 18,
+		y: point ? event.clientY : rect.bottom + 3,
+	};
+}
+
+function performAction(op: Operation, value = "") {
+	const session = menuSession;
+	menu = null;
+	if (!session) return;
+	const id = session.id;
+	switch (op) {
+		case "rename":
+			editingSessionId = id;
+			editingTitle = session.title;
+			return;
+		case "delete":
+			deleteSession(id);
+			return;
+		case "open":
+			openChatWindow(id);
+			return;
+		case "copy":
+			void copyText(value).then((ok) => {
+				if (ok) notifyHistory("已复制");
+			});
+			return;
+		case "unread":
+			changeSession(id, { unread: !session.unread });
+			return;
+		case "pin":
+			changeSession(id, { pinned: !session.pinned, archived: false });
+			folded.pins = false;
+			if (session.pinned && session.group)
+				folded[groupKey(session.group.kind, session.group.name)] = false;
+			break;
+		case "archive":
+			if (changeSession(id, { archived: !session.archived, pinned: false })) {
+				if (session.archived && session.group)
+					folded[groupKey(session.group.kind, session.group.name)] = false;
+				notifyHistory(session.archived ? "已取消归档" : "已移至「已归档」");
+			}
+			break;
+		case "section":
+		case "project":
+			if (
+				changeSession(id, {
+					group: value ? { kind: op, name: value } : undefined,
+					pinned: false,
+					archived: false,
+				})
+			) {
+				folded[groupKey(op, value)] = false;
+				notifyHistory(value ? "已移至「" + value + "」" : "已移回最近");
+			}
+			break;
+		case "branch": {
+			if (isGenerating) stopGeneration();
+			const branch: DadaSession = {
+				...createEmptySession(session.model),
+				group: session.group,
+				title: "分叉 · " + session.title.slice(0, 35),
+				messages: session.messages.map((m) => ({
+					...m,
+					id: createId(m.role === "user" ? "u" : "a"),
+					streaming: false,
+				})),
+			};
+			if (storeHistory([branch, ...sessions])) {
+				if (branch.group)
+					folded[groupKey(branch.group.kind, branch.group.name)] = false;
+				selectSession(branch.id);
+				notifyHistory("已创建独立分叉");
+			}
+			break;
+		}
+	}
+}
+
+function syncHistory(event: StorageEvent) {
+	if (event.key !== STORAGE_KEYS.sessions || event.storageArea !== localStorage)
+		return;
+	const next = loadSessions();
+	// A different window may be managing the sidebar during an in-flight turn.
+	const live = activeSession;
+	const incoming = next.find((s) => s.id === activeSessionId);
+	if (incoming && live && isGenerating) incoming.messages = live.messages;
+	if (!incoming) {
+		if (isGenerating) activeAbort?.abort();
+		if (!next.length) next.push(createEmptySession(selectedModel));
+		activeSessionId = next[0].id;
+		inputText = "";
+		clearFiles();
+	}
+	sessions = next;
+	if (menu && !next.some((s) => s.id === menu?.id)) menu = null;
+}
+
 const suggestions = [
 	{ label: "制定计划", icon: "plan" },
 	{ label: "学习新知识", icon: "learn" },
@@ -90,8 +229,6 @@ const suggestions = [
 
 let editingSessionId = $state<string | null>(null);
 let editingTitle = $state("");
-let confirmDeleteId = $state<string | null>(null);
-let confirmDeleteTimer: ReturnType<typeof setTimeout> | null = null;
 let copiedMsgId = $state<string | null>(null);
 let copyDialog: HTMLDialogElement;
 let copyArea: HTMLTextAreaElement;
@@ -185,6 +322,8 @@ function handleAppKey(event: KeyboardEvent) {
 	if (
 		event.isComposing ||
 		event.key !== "Escape" ||
+		event.defaultPrevented ||
+		menu ||
 		modalOpen ||
 		previewImage ||
 		fileDialog?.open ||
@@ -288,6 +427,8 @@ function startNewChat() {
 function selectSession(id: string) {
 	closeSearch();
 	if (editingSessionId === id) return;
+	if (sessions.some((s) => s.id === id && s.unread))
+		changeSession(id, { unread: false });
 	if (id !== activeSessionId) {
 		clearFiles();
 		inputText = "";
@@ -305,22 +446,10 @@ function selectTitle(input: HTMLInputElement) {
 	input.select();
 }
 
-function beginRename(session: DadaSession, event: MouseEvent) {
-	event.stopPropagation();
-	editingSessionId = session.id;
-	editingTitle = session.title;
-	confirmDeleteId = null;
-}
-
 function commitRename(id: string) {
 	if (editingSessionId !== id) return;
 	const nextTitle = editingTitle.trim();
-	if (nextTitle) {
-		sessions = sessions.map((s) =>
-			s.id === id ? { ...s, title: nextTitle } : s,
-		);
-		saveSessions(sessions);
-	}
+	if (nextTitle) changeSession(id, { title: nextTitle });
 	editingSessionId = null;
 }
 
@@ -328,40 +457,22 @@ function cancelRename() {
 	editingSessionId = null;
 }
 
-function requestDelete(id: string, event: MouseEvent) {
-	event.stopPropagation();
-	if (confirmDeleteId !== id) {
-		confirmDeleteId = id;
-		if (confirmDeleteTimer) clearTimeout(confirmDeleteTimer);
-		confirmDeleteTimer = setTimeout(() => {
-			confirmDeleteId = null;
-		}, 2800);
-		return;
-	}
-	if (confirmDeleteTimer) clearTimeout(confirmDeleteTimer);
-	confirmDeleteId = null;
-
+function deleteSession(id: string) {
 	if (isGenerating && activeSessionId === id) {
 		stopGeneration();
 	}
 
+	const nextList = sessions.filter((s) => s.id !== id);
+	if (!nextList.some((s) => !s.archived))
+		nextList.unshift(createEmptySession(selectedModel));
+	if (!storeHistory(nextList)) return;
 	if (activeSessionId === id) {
 		clearFiles();
 		inputText = "";
+		activeSessionId = (nextList.find((s) => !s.archived) ?? nextList[0]).id;
+		saveActiveSessionId(activeSessionId);
+		void tick().then(() => scrollToBottom(true));
 	}
-	const nextList = sessions.filter((s) => s.id !== id);
-	if (nextList.length === 0) {
-		const fresh = createEmptySession(selectedModel);
-		sessions = [fresh];
-		activeSessionId = fresh.id;
-	} else {
-		sessions = sortSessions(nextList);
-		if (activeSessionId === id) {
-			activeSessionId = sessions[0].id;
-		}
-	}
-	saveSessions(sessions);
-	saveActiveSessionId(activeSessionId);
 }
 
 function toggleSidebar() {
@@ -895,7 +1006,18 @@ onMount(() => {
 	const loaded = loadSessions();
 	if (loaded.length > 0) {
 		sessions = loaded;
-		const savedActive = loadActiveSessionId();
+		const linked = new URLSearchParams(location.hash.slice(1)).get("chat");
+		const savedActive = linked ?? loadActiveSessionId();
+		if (linked && loaded.some((s) => s.id === linked)) {
+			history.replaceState(
+				history.state,
+				"",
+				location.pathname + location.search,
+			);
+			saveActiveSessionId(linked);
+			if (loaded.some((s) => s.id === linked && s.unread))
+				changeSession(linked, { unread: false });
+		}
 		activeSessionId = loaded.some((s) => s.id === savedActive)
 			? savedActive
 			: loaded[0].id;
@@ -917,7 +1039,7 @@ onMount(() => {
 		balanceAbort?.abort();
 		if (scrollRaf) cancelAnimationFrame(scrollRaf);
 		if (renderRaf) cancelAnimationFrame(renderRaf);
-		if (confirmDeleteTimer) clearTimeout(confirmDeleteTimer);
+		clearTimeout(noticeTimer);
 		clearTimeout(messageTimer);
 	};
 });
@@ -1049,81 +1171,75 @@ function sentTime(at: number) {
 					</button>
 				{/if}
 			</div>
-			<div class="dada-history-label">{query.trim() ? "搜索结果" : "最近"}</div>
 			<nav class="dada-history-list" aria-label="会话列表">
-				{#each recent as session (session.id)}
-
-					<div
-						class="dada-history-item"
-						class:dada-history-active={session.id === activeSessionId}
-					>
-						{#if editingSessionId === session.id}
-							<input
-								class="dada-rename-input" use:selectTitle
-								type="text"
-								bind:value={editingTitle}
-								maxlength="40"
-								aria-label="重命名会话"
-								onblur={() => commitRename(session.id)}
-								onkeydown={(e) => {
-									if (e.isComposing) return;
-									if (e.key === "Enter") commitRename(session.id);
-									else if (e.key === "Escape") {
-										e.stopPropagation();
-										cancelRename();
-									}
-								}}
-							/>
-						{:else}
-							<button
-								type="button"
-								class="dada-history-main"
-								aria-current={session.id === activeSessionId ? "true" : undefined}
-								title={session.title + " · " + formatSessionTime(session.updatedAt)}
-								onclick={() => selectSession(session.id)}
-							>
-								<span class="dada-history-title">{session.title}</span>
-
-							</button>
-							<div class="dada-history-actions">
+				{#each historyGroups as group (group.id)}
+					{#if group.id==="recent" || group.id==="search"}
+						<div class="dada-history-label">{group.label}</div>
+					{:else}
+						<button type="button" class="dada-history-label fold-group" aria-expanded={!folded[group.id]} onclick={()=>folded[group.id]=!folded[group.id]}>
+							{#if group.icon}<SessionIcon name={group.icon==="project"?"folder":group.icon}/>{/if}
+							<span>{group.label}</span>
+							<SessionIcon name={folded[group.id]?"right":"down"}/>
+						</button>
+					{/if}
+					{#if !folded[group.id]}
+					{#each group.items as session (session.id)}
+						<div
+							class="dada-history-item"
+							class:dada-history-active={session.id === activeSessionId}
+							class:menu-target={menu?.id===session.id}
+							oncontextmenu={(e)=>{if(editingSessionId!==session.id)openMenu(e,session.id)}}
+						>
+							{#if editingSessionId === session.id}
+								<input
+									class="dada-rename-input" use:selectTitle
+									type="text" bind:value={editingTitle} maxlength="40" aria-label="重命名会话"
+									onblur={() => commitRename(session.id)}
+									onkeydown={(e) => {
+										if (e.isComposing) return;
+										if (e.key === "Enter") commitRename(session.id);
+										else if (e.key === "Escape") {
+											e.stopPropagation();
+											cancelRename();
+										}
+									}}
+								/>
+							{:else}
 								<button
 									type="button"
-									class="dada-mini-btn"
-									title="重命名"
-									aria-label="重命名会话"
-									onclick={(e) => beginRename(session, e)}
+									class="dada-history-main"
+									aria-current={session.id === activeSessionId ? "true" : undefined}
+									title={session.title + " · " + formatSessionTime(session.updatedAt)}
+									onclick={() => selectSession(session.id)}
+									onkeydown={(e)=>{if(e.key==="ContextMenu"||(e.shiftKey&&e.key==="F10")){e.preventDefault();e.currentTarget.parentElement?.querySelector<HTMLButtonElement>(".dada-mini-btn")?.click()}}}
 								>
-									<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-										<path d="M12 20h9" />
-										<path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
-									</svg>
-								</button>
-								<button
-									type="button"
-									class="dada-mini-btn"
-									class:dada-mini-danger={confirmDeleteId === session.id}
-									title={confirmDeleteId === session.id ? "再次点击确认删除" : "删除"}
-									aria-label={confirmDeleteId === session.id ? "确认删除会话" : "删除会话"}
-									onclick={(e) => requestDelete(session.id, e)}
-								>
-									{#if confirmDeleteId === session.id}
-										<span class="dada-confirm-text">删除?</span>
-									{:else}
-										<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-											<path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6" />
-										</svg>
+									{#if session.unread}<span class="unread-dot" role="img" aria-label="未读"></span>{/if}
+									<span class="dada-history-title">{session.title}</span>
+									{#if session.pinned || (session.archived&&query.trim())}
+										<span class="session-state"><SessionIcon name={session.pinned?"pin":"archive"}/></span>
 									{/if}
 								</button>
-							</div>
-						{/if}
-					</div>
-				{:else}
-					<p class="dada-history-empty">{query.trim() ? "没有匹配的聊天" : "暂无聊天记录"}</p>
+								<div class="dada-history-actions">
+									<button type="button" class="dada-mini-btn" title="更多操作" aria-label={"更多操作 · "+session.title}
+										aria-haspopup="dialog" aria-expanded={menu?.id===session.id} onclick={(e)=>openMenu(e,session.id)}>
+										<SessionIcon name="more"/>
+									</button>
+								</div>
+							{/if}
+						</div>
+					{:else}
+						<p class="dada-history-empty">{query.trim() ? "没有匹配的聊天" : "暂无聊天记录"}</p>
+					{/each}
+					{/if}
 				{/each}
 			</nav>
 
 		</div>
 	</aside>
+	{#if menu && menuSession}
+		<SessionMenu session={menuSession} {sessions} anchor={menu} act={performAction} close={()=>menu=null}/>
+	{/if}
+	{#if notice}<div role="status" class="history-notice">{notice}</div>{/if}
 
 	<section class="dada-main" aria-label="哒哒对话工作区">
 		<div class="dada-topbar">
@@ -1351,6 +1467,7 @@ function sentTime(at: number) {
 </div>
 
 <svelte:window
+	onstorage={syncHistory}
 	onkeydown={handleAppKey}
 	onresize={() => {
 		if (window.innerWidth >= 860) mobileDrawerOpen = false;
@@ -1539,7 +1656,16 @@ function sentTime(at: number) {
 		outline: none;
 		color: white;
 	}
-	.dada-history-label { color: var(--dada-text-dim); font-weight: 500; padding: 1.55em 1.2em .6em; }
+	.dada-history-label { color: var(--dada-text-dim); font-weight: 500; padding: 1.24em .64em .52em; }
+	.fold-group { display:flex; align-items:center; gap:.36em; max-width:100%; text-align:left; }
+	.fold-group span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+	.fold-group :global(svg:last-child){width:.86em;height:.86em}
+	.fold-group:hover { color:#f5f5f5; }
+	.dada-history-item.menu-target { box-shadow:inset 0 0 0 2px #769fea;background:#303136; }
+	.dada-history-main { display:flex;align-items:center;gap:.52em; }
+	.session-state{ color:#a9a9af;margin-left:auto;font-size:.87em; }
+	.unread-dot { flex:none; width:.44em; height:.44em; background:#599dff; border-radius:50%; }
+	.history-notice {position:fixed;bottom:clamp(26px,6vh,80px);left:50%;transform:translateX(-50%);max-width:90vw;width:max-content;padding:.55em 1em;border-radius:.85em;background:#303136;box-shadow:0 6px 36px #0006;border:1px solid #ffffff18;color:#f6f6f7;font-size:.9em;z-index:10;overflow-wrap:anywhere;pointer-events:none;}
 	.dada-history-list {
 		flex: 1;
 		min-height: 0;
@@ -1574,12 +1700,12 @@ function sentTime(at: number) {
 		flex: none;
 		padding-right: .25em;
 	}
+	.dada-history-item.menu-target .dada-history-actions,
 	.dada-history-item:hover .dada-history-actions,
 	.dada-history-item:focus-within .dada-history-actions { display: flex; }
 	.dada-mini-btn { width: 2em; height: 2em; color: #b4b5ba; }
-	.dada-mini-btn svg { width: clamp(16px, 1em, 20px); height: clamp(16px, 1em, 20px); }
-	.dada-mini-danger { color: #ffaaaa; width: auto; padding: 0 .22em; }
-	.dada-confirm-text { font-size: .82em; white-space: nowrap; }
+	.dada-mini-btn :global(svg) { width: clamp(16px, 1em, 20px); height: clamp(16px, 1em, 20px); }
+
 
 	/* Reserve one header row. The site navigation stays outside the chat grid. */
 	.dada-drawer-backdrop { display: none; }
@@ -2412,6 +2538,7 @@ function sentTime(at: number) {
 		.dada-topbar { display: flex; padding-inline: .55em; }
 		.dada-icon-btn, .dada-send-btn { width: 40px; height: 40px; }
 		.dada-history-main, .dada-rename-input, .dada-nav-btn, .dada-search { min-height: 44px; }
+		.fold-group { min-height:44px; }
 		.dada-messages-scroll { padding-block: 1em 1.25em; }
 		.dada-messages-list { gap: 1.75em; }
 		.dada-jump { left: auto; right: var(--gutter); transform: none; bottom: calc(100% + .65em); }
