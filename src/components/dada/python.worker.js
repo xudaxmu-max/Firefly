@@ -34,7 +34,19 @@ async function loadImports(py, source) {
 	);
 }
 
-self.onmessage = async ({ data: source }) => {
+async function installFont(py) {
+	const bytes = await new Promise((resolve) => {
+		self.onmessage = ({ data }) => {
+			self.onmessage = null;
+			resolve(data);
+		};
+		postMessage({ kind: "font" });
+	});
+	py.FS.writeFile("/tmp/NotoSansSC-Regular.otf", new Uint8Array(bytes));
+}
+
+self.onmessage = async ({ data: { source, plotSetup } }) => {
+	self.onmessage = null;
 	try {
 		if (typeof WebAssembly === "undefined") {
 			throw new Error(
@@ -51,30 +63,25 @@ self.onmessage = async ({ data: source }) => {
 		// On mobile, keep the initial import out of the code execution time limit.
 		if (py.loadedPackages.sympy) py.runPython('__import__("sympy")').destroy();
 		const plotting = !!py.loadedPackages.matplotlib;
+		let plots;
 		if (plotting) {
-			await py.runPythonAsync(`
-import base64 as _b64, io as _io
-import matplotlib as _mpl
-_mpl.use("agg")
-import matplotlib.pyplot as _plt
-from js import postMessage as _post
-from pyodide.ffi import to_js as _to_js
-from js import Object as _Object
-def _show(*args, **kwargs):
-    for number in _plt.get_fignums()[:4]:
-        fig = _plt.figure(number)
-        w, h = fig.get_size_inches()
-        buf = _io.BytesIO()
-        fig.savefig(buf, format="png", dpi=min(140, 1800/max(w,h)))
-        _post(_to_js({"kind": "plot", "value": _b64.b64encode(buf.getvalue()).decode("ascii")}, dict_converter=_Object.fromEntries))
-    _plt.close("all")
-_plt.show = _show
-`);
+			if (
+				/[\p{Script=Han}\u3000-\u30ff\uff01-\uffef]|\\u[0-9a-f]{4}|SimHei|YaHei|PingFang|Noto Sans SC/iu.test(
+					source,
+				)
+			)
+				await installFont(py);
+			// Keep renderer globals separate from names in the user's program.
+			plots = py.runPython("dict()");
+			await py.runPythonAsync(plotSetup, { globals: plots });
 		}
 		running = true;
-		postMessage({ kind: "ready" });
+		postMessage({ kind: "ready", plotting });
 		const result = await py.runPythonAsync(source, { filename: "dada.py" });
-		if (plotting) py.runPython("_show()");
+		if (plots) {
+			py.runPython("show()", { globals: plots });
+			plots.destroy();
+		}
 		if (result != null && !plotting) printLine(String(result));
 		result?.destroy?.();
 		postMessage({ kind: "done" });

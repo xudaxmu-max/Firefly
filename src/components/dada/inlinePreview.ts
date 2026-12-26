@@ -1,3 +1,4 @@
+import plotSetup from "./matplotlibPreview.py?raw";
 import pythonWorker from "./python.worker.js?raw";
 
 const cdn = "https://cdn.jsdelivr.net/pyodide/v0.27.7/full/";
@@ -14,8 +15,11 @@ addEventListener("message", function init(ev) {
  const worker = new Worker(url);
  worker.onerror = () => port.postMessage({kind:"error",value:"Python 环境加载失败，请检查网络。"});
  worker.onmessage = event => port.postMessage(event.data);
- worker.postMessage(ev.data.source);
- port.onmessage = () => { worker.terminate(); URL.revokeObjectURL(url); };
+ port.onmessage = ({data}) => {
+   if (data?.font) worker.postMessage(data.font, [data.font]);
+   else { worker.terminate(); URL.revokeObjectURL(url); }
+ };
+ worker.postMessage({source:ev.data.source, plotSetup:ev.data.plotSetup});
 });
 </script>`;
 
@@ -55,7 +59,7 @@ function appendResult(panel: HTMLElement, child: HTMLElement) {
 }
 
 // A fresh worker per block prevents one program from changing another's globals.
-// Only text and PNG data cross the channel. No messages are accepted on window.
+// The sandbox can request this fixed font only. It never supplies a URL.
 function runPython(
 	source: string,
 	panel: HTMLElement,
@@ -72,9 +76,13 @@ function runPython(
 		let plots = 0;
 		let closed = false;
 		let ready = false;
+		let fontRequested = false;
+		let animated = false;
+		const resources = new AbortController();
 		function finish(label: string, error = false) {
 			if (closed) return;
 			closed = true;
+			resources.abort();
 			clearTimeout(timer);
 			status.textContent = label;
 			if (error) status.classList.add("dada-output-error");
@@ -89,39 +97,79 @@ function runPython(
 			150000,
 		);
 		signal.addEventListener("abort", () => finish("已结束"), { once: true });
-		port1.onmessage = ({ data }) => {
+		port1.onmessage = async ({ data }) => {
 			if (closed) return;
 			const value = typeof data?.value === "string" ? data.value : "";
 			switch (data?.kind) {
 				case "packages":
 					status.textContent = "正在加载科学计算库…";
 					break;
-				case "ready":
+				case "font": {
+					if (fontRequested || ready) break;
+					fontRequested = true;
+					status.textContent = "正在加载中文绘图字体…";
+					try {
+						const response = await fetch("/dada/fonts/NotoSansSC-Regular.otf", {
+							signal: resources.signal,
+							credentials: "omit",
+							redirect: "error",
+							cache: "force-cache",
+						});
+						if (!response.ok) throw new Error();
+						const font = await response.arrayBuffer();
+						if (!closed) port1.postMessage({ font }, [font]);
+					} catch {
+						finish("中文绘图字体加载失败，请检查网络后刷新。", true);
+					}
+					break;
+				}
+				case "ready": {
 					if (ready) break;
 					ready = true;
 					status.textContent = "Python 运行中…";
 					clearTimeout(timer);
+					const seconds = data.plotting ? 120 : 45;
 					timer = setTimeout(
-						() => finish("运行超过 15 秒，已停止。", true),
-						15000,
+						() =>
+							finish(
+								`运行超过 ${seconds} 秒，已停止。请减少计算量或动画帧数。`,
+								true,
+							),
+						seconds * 1000,
 					);
+					break;
+				}
+				case "frames":
+					if (
+						ready &&
+						Number.isInteger(data.count) &&
+						Number.isInteger(data.total)
+					)
+						status.textContent = `正在绘制动画… ${data.count} / ${data.total} 帧`;
 					break;
 				case "plot": {
 					if (
 						plots >= 4 ||
-						value.length > 6000000 ||
+						value.length > (data.animated ? 16000000 : 6000000) ||
 						!/^iVBORw0KGgo[A-Za-z0-9+/=]+$/.test(value)
 					)
 						break;
 					const image = new Image();
 					image.className = "dada-output-image";
-					image.src = `data:image/png;base64,${value}`;
+					animated ||= data.animated === true;
 					plots++;
-					image.alt = `Python 绘图 ${plots}`;
+					image.alt = `Python ${data.animated ? "动画" : "绘图"} ${plots}`;
 					// Wait for the final dimensions before following the bottom edge.
 					image.onload = () => {
-						if (panel.isConnected) appendResult(panel, image);
+						if (!panel.isConnected) return;
+						const zoom = document.createElement("button");
+						zoom.type = "button";
+						zoom.className = "dada-plot-zoom";
+						zoom.setAttribute("aria-label", `放大查看${image.alt}`);
+						zoom.append(image);
+						appendResult(panel, zoom);
 					};
+					image.src = `data:image/png;base64,${value}`;
 					break;
 				}
 				case "text":
@@ -134,11 +182,13 @@ function runPython(
 					break;
 				case "done":
 					finish(
-						plots
-							? "Python 绘图"
-							: log.textContent
-								? "Python 输出"
-								: "运行完成，没有可显示的输出",
+						animated
+							? "Python 动画"
+							: plots
+								? "Python 绘图"
+								: log.textContent
+									? "Python 输出"
+									: "运行完成，没有可显示的输出",
 					);
 					break;
 			}
@@ -146,7 +196,7 @@ function runPython(
 		frame.onload = () => {
 			if (!closed)
 				frame.contentWindow?.postMessage(
-					{ source, worker: pythonWorker },
+					{ source, worker: pythonWorker, plotSetup },
 					"*",
 					[port2],
 				);

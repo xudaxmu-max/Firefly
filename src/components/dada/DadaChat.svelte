@@ -59,6 +59,13 @@ let editingTitle = $state("");
 let confirmDeleteId = $state<string | null>(null);
 let confirmDeleteTimer: ReturnType<typeof setTimeout> | null = null;
 let copiedMsgId = $state<string | null>(null);
+let copyDialog: HTMLDialogElement;
+let copyArea: HTMLTextAreaElement;
+let messageTimer: ReturnType<typeof setTimeout> | undefined;
+const codeTimers = new WeakMap<
+	HTMLButtonElement,
+	ReturnType<typeof setTimeout>
+>();
 let previewImage = $state<string | null>(null);
 let renderedTick = $state(0);
 let fileError = $state("");
@@ -543,32 +550,47 @@ function handleComposerKeydown(event: KeyboardEvent) {
 }
 
 async function copyText(text: string): Promise<boolean> {
+	if (!text) return false;
 	try {
 		await navigator.clipboard.writeText(text);
 		return true;
 	} catch {
+		// Some embedded browsers expose the Clipboard API but block writes.
+		const focused = document.activeElement;
+		const ta = document.createElement("textarea");
+		ta.value = text;
+		ta.readOnly = true;
+		ta.style.cssText = "position:fixed;top:0;left:0;opacity:0;font-size:16px";
+		document.body.appendChild(ta);
 		try {
-			const ta = document.createElement("textarea");
-			ta.value = text;
-			ta.style.position = "fixed";
-			ta.style.opacity = "0";
-			document.body.appendChild(ta);
+			ta.focus({ preventScroll: true });
 			ta.select();
-			document.execCommand("copy");
-			ta.remove();
-			return true;
+			ta.setSelectionRange(0, text.length);
+			if (document.execCommand("copy")) return true;
 		} catch {
-			return false;
+			// Use the selected, read-only original below.
+		} finally {
+			ta.remove();
+			if (focused instanceof HTMLElement)
+				focused.focus({ preventScroll: true });
 		}
+		copyArea.value = text;
+		copyDialog.showModal();
+		copyArea.focus({ preventScroll: true });
+		copyArea.select();
+		copyArea.setSelectionRange(0, text.length);
+		return false;
 	}
 }
 
 async function copyMessage(msg: DadaMessage) {
 	if (!msg.content) return;
+	clearTimeout(messageTimer);
+	copiedMsgId = null;
 	const ok = await copyText(msg.content);
 	if (ok) {
 		copiedMsgId = msg.id;
-		setTimeout(() => {
+		messageTimer = setTimeout(() => {
 			if (copiedMsgId === msg.id) copiedMsgId = null;
 		}, 1800);
 	}
@@ -577,17 +599,32 @@ async function copyMessage(msg: DadaMessage) {
 async function handleMessagesClick(event: MouseEvent) {
 	const target = event.target;
 	if (!(target instanceof Element)) return;
+	const plot = target.closest(".dada-plot-zoom")?.querySelector("img");
+	if (plot) {
+		previewImage = plot.src;
+		return;
+	}
 	const copyBtn = target.closest<HTMLButtonElement>(".dada-code-copy");
 	if (!copyBtn) return;
-	const rawCode = copyBtn.getAttribute("data-copy-code") ?? "";
+	const rawCode = copyBtn
+		.closest(".dada-codeblock")
+		?.querySelector(".dada-code")?.textContent;
+	if (!rawCode) return;
+	clearTimeout(codeTimers.get(copyBtn));
+	copyBtn.textContent = "复制";
+	copyBtn.classList.remove("dada-copied");
 	const ok = await copyText(rawCode);
 	if (ok) {
 		copyBtn.textContent = "已复制 ✓";
 		copyBtn.classList.add("dada-copied");
-		setTimeout(() => {
-			copyBtn.textContent = "复制";
-			copyBtn.classList.remove("dada-copied");
-		}, 1800);
+		codeTimers.set(
+			copyBtn,
+			setTimeout(() => {
+				copyBtn.textContent = "复制";
+				copyBtn.classList.remove("dada-copied");
+				codeTimers.delete(copyBtn);
+			}, 1800),
+		);
 	}
 }
 
@@ -595,6 +632,10 @@ function handleModelChange(event: Event) {
 	const select = event.currentTarget as HTMLSelectElement;
 	selectedModel = select.value;
 	saveSelectedModel(selectedModel);
+}
+
+function openPreview(dialog: HTMLDialogElement) {
+	dialog.showModal();
 }
 
 function currentModelLabel(modelId?: string): string {
@@ -636,6 +677,7 @@ onMount(() => {
 		if (scrollRaf) cancelAnimationFrame(scrollRaf);
 		if (renderRaf) cancelAnimationFrame(renderRaf);
 		if (confirmDeleteTimer) clearTimeout(confirmDeleteTimer);
+		clearTimeout(messageTimer);
 	};
 });
 </script>
@@ -943,6 +985,8 @@ onMount(() => {
 											<button
 												type="button"
 												class="dada-msg-action-btn"
+												aria-label="复制整条回复"
+												aria-live="polite"
 												onclick={() => void copyMessage(msg)}
 											>
 												{#if copiedMsgId === msg.id}
@@ -988,21 +1032,32 @@ onMount(() => {
 		onRefresh={() => void refreshBalance()}
 	/>
 
+	<dialog class="dada-copy-dialog" bind:this={copyDialog} aria-labelledby="dada-copy-title" onclose={() => { copyArea.value = ""; }}>
+		<form method="dialog">
+			<strong id="dada-copy-title">手动复制</strong>
+			<button aria-label="关闭">关闭</button>
+		</form>
+		<p>浏览器未允许自动复制。请长按下方文字选择“复制”，或按 Ctrl+C / ⌘C。</p>
+		<textarea bind:this={copyArea} aria-label="待复制原文" readonly spellcheck="false"></textarea>
+	</dialog>
+
 	{#if previewImage}
-		<div
+		<dialog
+			use:openPreview
 			class="dada-lightbox"
-			role="dialog"
-			aria-modal="true"
 			aria-label="图片放大预览"
-			tabindex="-1"
-			onclick={() => {
-				previewImage = null;
-			}}
-			onkeydown={(e) => {
-				if (e.key === "Escape") previewImage = null;
-			}}
+			onclose={() => { previewImage = null; }}
 		>
-			<img src={previewImage} alt="放大预览" class="dada-lightbox-img" />
+			<button class="dada-lightbox-backdrop" type="button" aria-label="返回对话" tabindex="-1" onclick={() => { previewImage = null; }}></button>
+			{#if previewImage.startsWith("data:image/png;")}
+				<div class="dada-plot-scroll">
+					<img src={previewImage} alt="放大预览，可滑动查看" />
+				</div>
+			{:else}
+				<button type="button" class="dada-lightbox-photo" aria-label="收起图片" onclick={() => { previewImage = null; }}>
+					<img src={previewImage} alt="放大预览" class="dada-lightbox-img" />
+				</button>
+			{/if}
 			<button
 				type="button"
 				class="dada-lightbox-close"
@@ -1013,16 +1068,13 @@ onMount(() => {
 			>
 				×
 			</button>
-		</div>
+		</dialog>
 	{/if}
 </div>
 
 <svelte:window
 	ondragover={handleFileDrop}
 	ondrop={handleFileDrop}
-	onkeydown={(e) => {
-		if (previewImage && e.key === "Escape") previewImage = null;
-	}}
 />
 
 {#snippet composerBox()}
@@ -1901,8 +1953,10 @@ onMount(() => {
 		background: rgba(255, 255, 255, 0.06);
 		color: rgba(255, 255, 255, 0.8);
 		border-radius: 7px;
-		padding: 2px 9px;
-		font-size: 0.72rem;
+		padding: 4px 12px;
+		min-height: 32px;
+		font-size: 0.78rem;
+		touch-action: manipulation;
 		cursor: pointer;
 		transition: background 0.14s, color 0.14s;
 	}
@@ -2071,15 +2125,72 @@ onMount(() => {
 		color: #fff;
 	}
 
+	.dada-copy-dialog {
+		margin: auto;
+		width: min(92vw, 540px);
+		color: var(--dada-text);
+		background: #17181d;
+		border: 1px solid var(--dada-border);
+		border-radius: 18px;
+		padding: 18px;
+	}
+	.dada-copy-dialog::backdrop { background: rgba(0, 0, 0, 0.7); }
+	.dada-copy-dialog form { display: flex; justify-content: space-between; align-items: center; }
+	.dada-copy-dialog button { color: #dbeafe; cursor: pointer; padding: 6px 10px; }
+	.dada-copy-dialog p { font-size: 0.88rem; margin: 10px 0; color: #e2e8f0; }
+	.dada-copy-dialog textarea {
+		width: 100%;
+		height: min(42dvh, 300px);
+		font: 16px/1.5 ui-monospace, monospace;
+		background: #0d0e13;
+		border: 1px solid var(--dada-border);
+		border-radius: 8px;
+		padding: 10px;
+		color: inherit;
+		user-select: text;
+	}
+	.dada-markdown :global(.dada-plot-zoom) {
+		display: block;
+		width: 100%;
+		padding: 0;
+		cursor: zoom-in;
+	}
+	.dada-plot-scroll {
+		position: relative;
+		max-width: 94vw;
+		max-height: 88dvh;
+		overflow: auto;
+		border-radius: 10px;
+	}
+	.dada-plot-scroll img {
+		display: block;
+		width: auto;
+		max-width: none;
+		max-height: 88dvh;
+	}
 	.dada-lightbox {
 		position: fixed;
 		inset: 0;
-		z-index: 150;
+		width: 100vw;
+		height: 100dvh;
+		max-width: none;
+		max-height: none;
+		margin: 0;
+		border: 0;
 		display: grid;
 		place-items: center;
-		padding: 20px;
+		padding: 0;
 		background: rgba(5, 6, 10, 0.86);
 		backdrop-filter: blur(12px);
+	}
+	.dada-lightbox-backdrop {
+		position: absolute;
+		inset: 0;
+		cursor: zoom-out;
+	}
+	.dada-lightbox-photo {
+		position: relative;
+		padding: 0;
 		cursor: zoom-out;
 	}
 

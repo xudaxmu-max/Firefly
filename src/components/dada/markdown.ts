@@ -258,7 +258,7 @@ export function renderCodeBlock(
 		`<div class="dada-codeblock"${preview}>` +
 		`<div class="dada-codebar">` +
 		`<span class="dada-codelang">${escapeHtml(lang)}</span>` +
-		`<button type="button" class="dada-code-copy" data-copy-code="${escapeAttr(cleanCode)}">复制</button>` +
+		'<button type="button" class="dada-code-copy" aria-label="复制代码" aria-live="polite">复制</button>' +
 		"</div>" +
 		`<pre class="dada-pre"><code class="dada-code">${highlighted}</code></pre>` +
 		"</div>"
