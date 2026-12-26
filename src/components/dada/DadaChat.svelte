@@ -1392,7 +1392,65 @@ function sentTime(at: number) {
 		font-size: 1.08em;
 	}
 	.dada-brand svg { width: 1.3em; height: 1.3em; }
-	.dada-tools, /* Reserve one header row. The site navigation stays outside the chat grid. */
+	.dada-tools { flex: none; padding: 0 .58em; }
+	.dada-nav-btn, .dada-search, .dada-history-item {
+		width: 100%;
+		min-height: 2.45em;
+		border-radius: .7em;
+		text-align: left;
+	}
+	.dada-nav-btn, .dada-search { padding: .18em .64em; }
+	.dada-search { background: #303136; padding-right: .1em; }
+	.dada-search input, .dada-rename-input {
+		width: 100%;
+		min-width: 0;
+		background: transparent;
+		outline: none;
+		color: white;
+	}
+	.dada-history-label { color: var(--dada-text-dim); font-weight: 500; padding: 1.55em 1.2em .6em; }
+	.dada-history-list {
+		flex: 1;
+		min-height: 0;
+		overflow-y: auto;
+		overscroll-behavior: contain;
+		padding: 0 .58em;
+	}
+	.dada-history-empty { margin: .4em .8em; color: var(--dada-text-dim); font-size: .9em; }
+	.dada-history-item {
+		display: flex;
+		align-items: center;
+		margin-bottom: 1px;
+	}
+	.dada-history-item:hover, .dada-history-item:focus-within { background: #27282c; }
+	.dada-history-item.dada-history-active { background: #2d2e33; color: white; }
+	.dada-history-main, .dada-rename-input {
+		min-width: 0;
+		min-height: 2.45em;
+		flex: 1;
+		padding: .28em .64em;
+		text-align: left;
+		border-radius: inherit;
+	}
+	.dada-history-title {
+		display: block;
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+	.dada-history-actions {
+		display: none;
+		flex: none;
+		padding-right: .25em;
+	}
+	.dada-history-item:hover .dada-history-actions,
+	.dada-history-item:focus-within .dada-history-actions { display: flex; }
+	.dada-mini-btn { width: 2em; height: 2em; color: #b4b5ba; }
+	.dada-mini-btn svg { width: clamp(16px, 1em, 20px); height: clamp(16px, 1em, 20px); }
+	.dada-mini-danger { color: #ffaaaa; width: auto; padding: 0 .22em; }
+	.dada-confirm-text { font-size: .82em; white-space: nowrap; }
+
+	/* Reserve one header row. The site navigation stays outside the chat grid. */
 	.dada-drawer-backdrop { display: none; }
 	.dada-main {
 		min-width: 0;
@@ -2086,7 +2144,7 @@ function sentTime(at: number) {
 
 	@media (hover: none), (max-width: 859px) {
 		.dada-history-actions { display: flex; }
-		.dada-mini-btn { min-width: 2.25em; height: 2.45em; }
+		.dada-mini-btn { min-width: 40px; min-height: 44px; }
 	}
 	@media (max-width: 859px) {
 		.dada-shell { --gutter: clamp(15px, 4vw, 30px); }
@@ -2109,7 +2167,7 @@ function sentTime(at: number) {
 		}
 		.dada-topbar { display: flex; padding-inline: .55em; }
 		.dada-icon-btn, .dada-send-btn { width: 40px; height: 40px; }
-		.dada-history-main, .dada-nav-btn { min-height: 44px; }
+		.dada-history-main, .dada-rename-input, .dada-nav-btn, .dada-search { min-height: 44px; }
 		.dada-messages-scroll { padding-block: 1em 1.25em; }
 		.dada-messages-list { gap: 1.75em; }
 		.dada-jump { left: auto; right: var(--gutter); transform: none; bottom: calc(100% + .65em); }

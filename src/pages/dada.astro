@@ -24,9 +24,9 @@ import MainGridLayout from "@/layouts/MainGridLayout.astro";
 		pointer-events: none !important;
 	}
 	:global(body:has(.dada-root) .home-nav nav) { pointer-events: auto; }
+	/* Avoid the navbar wrapper's visibility transition over an open drawer. */
 	:global(body:has(.dada-root .dada-drawer-backdrop, .dada-root .dada-modal-backdrop, .dada-root .dada-lightbox) #top-row:has(.home-nav)) {
-		z-index: 0 !important;
-		visibility: hidden;
+		display: none;
 	}
 
 	.dada-root {
