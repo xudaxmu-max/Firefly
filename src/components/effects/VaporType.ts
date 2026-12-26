@@ -16,7 +16,7 @@ function sampleWord(word: HTMLSpanElement, fontSize: number) {
 	mask.height = height;
 	const ctx = mask.getContext("2d", { willReadFrequently: true });
 	if (!ctx || !width || !height) return { width, height, points: [] };
-	ctx.font = `700 ${fontSize}px ${style.fontFamily}`;
+	ctx.font = `${style.fontWeight} ${fontSize}px ${style.fontFamily}`;
 	ctx.letterSpacing = style.letterSpacing;
 	ctx.textAlign = "center";
 	const text = word.textContent || "";
@@ -161,9 +161,11 @@ function animateWords(
 			word.style.removeProperty("mask-image");
 		});
 		const label = words[index].textContent || "";
+		const action =
+			words[next()].textContent === label ? "重播文字特效" : "切换至下一个词";
 		button.setAttribute(
 			"aria-label",
-			motion.matches ? label : `${label}，切换至下一个词`,
+			motion.matches ? label : `${label}，${action}`,
 		);
 		schedule();
 	}
@@ -211,7 +213,9 @@ function animateWords(
 			canvas.width = Math.round(width * scale);
 			canvas.height = Math.round(height * scale);
 			ctx.setTransform(scale, 0, 0, scale, 0, 0);
-			ctx.fillStyle = vapor;
+			ctx.fillStyle =
+				getComputedStyle(host).getPropertyValue("--vapor-color").trim() ||
+				vapor;
 			glyphs.clear();
 		}
 		settle(motion.matches ? 0 : index);

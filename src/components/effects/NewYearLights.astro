@@ -1,18 +1,15 @@
 ---
 import { url } from "@/utils/url-utils";
-
-// Clear the seasonal greeting to restore the original English rotation.
-const greeting: string = "新年大吉";
 ---
 
 <div class="season-heading">
-	{greeting ? <h1 class="greeting">{greeting}</h1> : <slot />}
+	<h1 class="greeting"><slot /></h1>
 	<new-year-lights>
 		<button type="button" disabled aria-label="重新点亮 2027">
-			<img src={url("/assets/images/effects/neon-2027.avif?v=3")} alt="2027" width="1200" height="585" draggable="false" />
+			<img src={url("/assets/images/effects/neon-2027.avif?v=4")} alt="2027" width="1200" height="585" draggable="false" />
 		</button>
 		<button type="button" disabled aria-label="重新点亮 HAPPY NEW YEAR">
-			<img src={url("/assets/images/effects/neon-newyear.avif?v=3")} alt="HAPPY NEW YEAR" width="1350" height="765" draggable="false" />
+			<img src={url("/assets/images/effects/neon-newyear.avif?v=4")} alt="HAPPY NEW YEAR" width="1350" height="765" draggable="false" />
 		</button>
 	</new-year-lights>
 </div>
@@ -76,17 +73,7 @@ const greeting: string = "新年大吉";
 		position: relative;
 		container-type: inline-size;
 	}
-	.greeting {
-		height: clamp(10rem, 14vw, 16rem);
-		margin: 0;
-		display: grid;
-		place-items: center;
-		color: var(--ink);
-		font: 800 min(7cqi, 7rem) / 1.2 "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
-		letter-spacing: .025em;
-		text-shadow: 0 .04em .28em color-mix(in srgb, var(--page-bg) 85%, transparent);
-		white-space: nowrap;
-	}
+	.greeting { margin: 0; }
 	new-year-lights {
 		position: absolute;
 		inset: 0;
@@ -114,7 +101,7 @@ const greeting: string = "新年大吉";
 		content: "";
 		position: absolute;
 		inset: -28% -11%;
-		background: radial-gradient(ellipse, #190b28c9 0, #210f3799 37%, transparent 70%);
+		background: radial-gradient(ellipse, #400308cc 0, #5106068c 37%, transparent 70%);
 	}
 	img {
 		position: absolute;
@@ -122,12 +109,12 @@ const greeting: string = "新年大吉";
 		max-width: none;
 		height: auto;
 		pointer-events: none;
-		filter: drop-shadow(0 2px 4px #420771e0);
+		filter: drop-shadow(0 2px 4px #950209db);
 	}
 	button:last-child img { width: 124%; }
 	:global(html:not(.dark)) button::before { opacity: .38; }
 	:global(html:not(.dark)) img {
-		filter: drop-shadow(0 0 2px #54048f) drop-shadow(0 1px 6px #6908aba6);
+		filter: drop-shadow(0 0 2px #9e0e06) drop-shadow(0 1px 6px #c70d09a6);
 	}
 
 	@media (prefers-reduced-motion: no-preference) {
@@ -151,7 +138,6 @@ const greeting: string = "新年大吉";
 	}
 
 	@container (max-width: 58rem) {
-		.greeting { font-size: min(17cqi, 4.8rem); }
 		new-year-lights {
 			position: relative;
 			margin: -1.4rem auto 0;

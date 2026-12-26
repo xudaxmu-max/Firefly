@@ -1,8 +1,19 @@
-<vapor-type>
+---
+interface Props {
+	greeting?: string;
+}
+const { greeting } = Astro.props;
+// The original wave overlaps two masks. Repeat the greeting so it reforms in place.
+const words = greeting
+	? [greeting, greeting]
+	: ["Imagine", "Create", "Inspire"];
+---
+
+<vapor-type class:list={{ festive: greeting }}>
 	<button type="button" disabled>
-		<span lang="en">Imagine</span>
-		<span lang="en" hidden>Create</span>
-		<span lang="en" hidden>Inspire</span>
+		{words.map((word, index) => (
+			<span lang={greeting ? "zh-CN" : "en"} hidden={index !== 0}>{word}</span>
+		))}
 	</button>
 	<canvas aria-hidden="true"></canvas>
 </vapor-type>
@@ -53,6 +64,32 @@
 	}
 	button:enabled { cursor: pointer; }
 	span { grid-area: 1 / 1; }
+	.festive {
+		--vapor-color: #ffbf54;
+		font: 800 min(7cqi, 7rem) / 1.2 "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+		color: #ffd285;
+	}
+	.festive button {
+		width: 4.16em;
+		white-space: nowrap;
+		letter-spacing: .025em;
+		text-shadow: none;
+		filter: drop-shadow(0 .032em 0 #8b1509) drop-shadow(0 .05em .13em #400407bf) drop-shadow(0 0 .23em #fa1509ad);
+	}
+	@supports (background-clip: text) {
+		.festive span {
+			background: linear-gradient(173deg, #ffe1a3 10%, #fff2c9 31%, #ffcc72 64%, #ffac4b 88%);
+			background-clip: text;
+			color: transparent;
+		}
+	}
+	@container (max-width: 58rem) {
+		.festive { font-size: min(17cqi, 4.8rem); }
+	}
+	@media (forced-colors: active) {
+		.festive button { filter: none; }
+		.festive span { color: ButtonText; }
+	}
 	canvas {
 		position: absolute;
 		top: 50%;
