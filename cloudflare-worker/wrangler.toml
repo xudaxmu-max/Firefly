@@ -11,6 +11,16 @@ routes = [
 binding = "DADA_KV"
 id = "ebf24da5a3424a38a0cad8040b8895ac"
 
+# 美西出口中继：避免大陆访客落到香港等机房时，OpenAI 因出口地区受限返回 403
+[durable_objects]
+bindings = [
+  { name = "OPENAI_RELAY", class_name = "OpenAIRelayDO" }
+]
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["OpenAIRelayDO"]
+
 [vars]
 # 主上游：OpenAI 官方 API（24 小时云端直连）
 UPSTREAM_BASE_URL = "https://api.openai.com/v1"

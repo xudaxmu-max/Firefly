@@ -11,6 +11,8 @@
  * 5. 管理接口 /api/admin/keys：支持批量生成、查询、充值、启用/禁用密钥
  */
 
+import { DurableObject } from "cloudflare:workers";
+
 const DEFAULT_ALLOWED_ORIGINS = new Set([
 	"https://blog.87651818.xyz",
 	"https://nailong.top",
@@ -57,6 +59,65 @@ const MAX_RATE_BUCKETS = 4096;
 
 // Isolate 级内存滑动窗口（严禁把分钟级限流写入 KV）
 const rateBuckets = new Map();
+
+// 访问 OpenAI 时经由美西（wnam）Durable Object 中继，避免香港等受限机房出口被 403 拦截
+async function fetchUpstreamJson(targetUrl, apiKey, payloadObj, env) {
+	const bodyJson = JSON.stringify(payloadObj);
+	if (env.OPENAI_RELAY && String(targetUrl).includes("api.openai.com")) {
+		try {
+			const shard = Math.floor(Math.random() * 8);
+			const id = env.OPENAI_RELAY.idFromName(`wnam-openai-v1-${shard}`);
+			const stub = env.OPENAI_RELAY.get(id, { locationHint: "wnam" });
+			return await stub.fetch("https://openai-relay.internal/proxy", {
+				method: "POST",
+				headers: {
+					"Content-Type": "application/json",
+					Authorization: `Bearer ${apiKey}`,
+					"X-Target-Url": targetUrl,
+				},
+				body: bodyJson,
+			});
+		} catch {
+			// 中继不可用时回退直连
+		}
+	}
+	return fetch(targetUrl, {
+		method: "POST",
+		headers: {
+			"Content-Type": "application/json",
+			Authorization: `Bearer ${apiKey}`,
+		},
+		body: bodyJson,
+	});
+}
+
+export class OpenAIRelayDO extends DurableObject {
+	async fetch(request) {
+		const targetUrl = request.headers.get("X-Target-Url");
+		if (!targetUrl) {
+			return new Response(JSON.stringify({ error: "Missing X-Target-Url" }), {
+				status: 400,
+				headers: { "Content-Type": "application/json" },
+			});
+		}
+		const auth = request.headers.get("Authorization") || "";
+		const bodyText = await request.text();
+		const upstreamRes = await fetch(targetUrl, {
+			method: request.method,
+			headers: { "Content-Type": "application/json", Authorization: auth },
+			body: bodyText || undefined,
+		});
+		const respHeaders = new Headers();
+		const ct = upstreamRes.headers.get("Content-Type");
+		if (ct) respHeaders.set("Content-Type", ct);
+		const ray = upstreamRes.headers.get("cf-ray");
+		if (ray) respHeaders.set("X-Upstream-Cf-Ray", ray);
+		return new Response(upstreamRes.body, {
+			status: upstreamRes.status,
+			headers: respHeaders,
+		});
+	}
+}
 
 function roundCny(val) {
 	return Math.round(val * 1_000_000) / 1_000_000;
@@ -658,22 +719,32 @@ async function handleChat(request, env, ctx, corsHeaders) {
 						],
 					});
 
-					const imgRes = await fetch(imagesUrl, {
-						method: "POST",
-						headers: {
-							"Content-Type": "application/json",
-							Authorization: `Bearer ${activeApiKey}`,
-						},
-						body: JSON.stringify({
-							model: requestedModel,
-							prompt: imagePrompt,
-							n: 1,
-							size: "1024x1024",
-							quality: "medium",
-							output_format: "webp",
-							output_compression: 85,
-						}),
-					});
+					const heartbeat = setInterval(() => {
+						try {
+							controller.enqueue(encoder.encode(": keepalive\n\n"));
+						} catch {
+							clearInterval(heartbeat);
+						}
+					}, 5000);
+					let imgRes;
+					try {
+						imgRes = await fetchUpstreamJson(
+							imagesUrl,
+							activeApiKey,
+							{
+								model: requestedModel,
+								prompt: imagePrompt,
+								n: 1,
+								size: "1024x1024",
+								quality: "medium",
+								output_format: "webp",
+								output_compression: 85,
+							},
+							env,
+						);
+					} finally {
+						clearInterval(heartbeat);
+					}
 
 					if (!imgRes.ok) {
 						let errMsg = `HTTP ${imgRes.status}`;
@@ -775,14 +846,7 @@ async function handleChat(request, env, ctx, corsHeaders) {
 		const payload = includeUsage
 			? { ...payloadOverride, stream_options: { include_usage: true } }
 			: payloadOverride;
-		return fetch(upstreamUrl, {
-			method: "POST",
-			headers: {
-				"Content-Type": "application/json",
-				Authorization: `Bearer ${activeApiKey}`,
-			},
-			body: JSON.stringify(payload),
-		});
+		return fetchUpstreamJson(upstreamUrl, activeApiKey, payload, env);
 	};
 
 	let upstreamRes;
@@ -971,6 +1035,13 @@ async function handleChat(request, env, ctx, corsHeaders) {
 			"Cache-Control": "no-cache, no-transform",
 			Connection: "keep-alive",
 			"X-Accel-Buffering": "no",
+			"X-Dada-Edge-Colo": String(request.cf?.colo || "unknown"),
+			"X-Dada-Upstream-Ray": String(
+				upstreamRes.headers.get("X-Upstream-Cf-Ray") ||
+					upstreamRes.headers.get("cf-ray") ||
+					"",
+			),
+			"Access-Control-Expose-Headers": "X-Dada-Edge-Colo, X-Dada-Upstream-Ray",
 			...corsHeaders,
 		},
 	});
