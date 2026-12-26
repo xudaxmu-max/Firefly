@@ -19,15 +19,9 @@ import MainGridLayout from "@/layouts/MainGridLayout.astro";
 		width: 100%;
 		height: 100dvh;
 		overflow: hidden;
-		background: #090a0e;
+		background: #18191b;
 		color: #f4f5f8;
 		color-scheme: dark;
-	}
-
-	:global(html.dark) .dada-root {
-		background: rgba(8, 9, 12, 0.86);
-		backdrop-filter: blur(22px);
-		-webkit-backdrop-filter: blur(22px);
 	}
 
 	/* 仅在当前页面存在 .dada-root 时生效，绝不泄漏到全站其他页面 */
@@ -38,6 +32,8 @@ import MainGridLayout from "@/layouts/MainGridLayout.astro";
 		overscroll-behavior: none;
 	}
 
+	:global(body:has(.dada-root) #top-row),
+	:global(body:has(.dada-root) canvas-effect),
 	:global(body:has(.dada-root) .footer),
 	:global(body:has(.dada-root) #mobile-bottom-sidebar),
 	:global(body:has(.dada-root) #left-sidebar-wrapper),
@@ -72,7 +68,7 @@ import MainGridLayout from "@/layouts/MainGridLayout.astro";
 	:global(body:has(.dada-root) .main-layout-container) {
 		position: fixed !important;
 		inset: 0 !important;
-		z-index: 30 !important;
+		z-index: 1000 !important;
 		height: 100dvh !important;
 		min-height: 100dvh !important;
 		pointer-events: auto !important;

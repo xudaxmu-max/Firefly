@@ -52,7 +52,28 @@ let activeAbort: AbortController | null = null;
 let balanceAbort: AbortController | null = null;
 let scrollRaf = 0;
 let renderRaf = 0;
-let shouldAutoScroll = true;
+let shouldAutoScroll = $state(true);
+let searchOpen = $state(false);
+let query = $state("");
+let searchField: HTMLInputElement;
+let filePicker: HTMLInputElement;
+const imageModel = $derived(models.find((m) => /^gpt-image-/i.test(m.id)));
+const recent = $derived.by(() => {
+	const term = query.trim().toLowerCase();
+	return sessions.filter(
+		(s) =>
+			s.messages.length > 0 &&
+			(!term ||
+				s.title.toLowerCase().includes(term) ||
+				s.messages.some((m) => m.content?.toLowerCase().includes(term))),
+	);
+});
+const suggestions = [
+	{ label: "制定计划", icon: "plan" },
+	{ label: "学习新知识", icon: "learn" },
+	{ label: "编写代码", icon: "code" },
+	{ label: "帮我写作", icon: "pen" },
+];
 
 let editingSessionId = $state<string | null>(null);
 let editingTitle = $state("");
@@ -107,10 +128,11 @@ function resizeTextarea() {
 
 function scrollToBottom(force = false) {
 	if (!scrollEl) return;
+	if (force) shouldAutoScroll = true;
 	if (!force && !shouldAutoScroll) return;
 	if (scrollRaf) cancelAnimationFrame(scrollRaf);
 	scrollRaf = requestAnimationFrame(() => {
-		if (!scrollEl) return;
+		if (!scrollEl || !shouldAutoScroll) return;
 		scrollEl.scrollTop = scrollEl.scrollHeight;
 		scrollRaf = 0;
 	});
@@ -131,9 +153,43 @@ function scheduleRenderTick() {
 	});
 }
 
-function formatCnyShort(val?: number): string {
-	const clamped = Math.max(0, val ?? 0);
-	return clamped.toFixed(4).replace(/(\.\d{2})\d*?0+$/, "$1");
+function closeSearch() {
+	searchOpen = false;
+	query = "";
+}
+
+async function openSearch() {
+	searchOpen = true;
+	await tick();
+	searchField?.focus({ preventScroll: true });
+}
+
+function openImageChat() {
+	if (!imageModel) return;
+	selectedModel = imageModel.id;
+	saveSelectedModel(selectedModel);
+	startNewChat();
+}
+
+async function fillSuggestion(index: number) {
+	inputText = STARTER_PROMPTS[index];
+	await tick();
+	resizeTextarea();
+	textareaEl?.focus({ preventScroll: true });
+}
+
+function handleAppKey(event: KeyboardEvent) {
+	if (
+		event.isComposing ||
+		event.key !== "Escape" ||
+		modalOpen ||
+		previewImage ||
+		copyDialog?.open
+	)
+		return;
+	if (editingSessionId) cancelRename();
+	else if (searchOpen) closeSearch();
+	else mobileDrawerOpen = false;
 }
 
 function formatSessionTime(ts: number): string {
@@ -203,6 +259,8 @@ function handleClearKey() {
 }
 
 function startNewChat() {
+	closeSearch();
+	fileError = "";
 	if (isGenerating) stopGeneration();
 	const existingEmpty = sessions.find((s) => s.messages.length === 0);
 	if (existingEmpty) {
@@ -224,6 +282,8 @@ function startNewChat() {
 }
 
 function selectSession(id: string) {
+	closeSearch();
+	fileError = "";
 	if (editingSessionId === id) return;
 	if (isGenerating && id !== activeSessionId) stopGeneration();
 	activeSessionId = id;
@@ -231,6 +291,11 @@ function selectSession(id: string) {
 	mobileDrawerOpen = false;
 	shouldAutoScroll = true;
 	void tick().then(() => scrollToBottom(true));
+}
+
+function selectTitle(input: HTMLInputElement) {
+	input.focus();
+	input.select();
 }
 
 function beginRename(session: DadaSession, event: MouseEvent) {
@@ -666,9 +731,11 @@ onMount(() => {
 		activeSessionId = initial.id;
 	}
 
+	void tick().then(() => scrollToBottom(true));
 	void refreshBalance();
 	preloadKatex(() => {
 		renderedTick++;
+		void tick().then(() => scrollToBottom());
 	});
 
 	return () => {
@@ -681,6 +748,47 @@ onMount(() => {
 	};
 });
 </script>
+
+{#snippet icon(name: string)}
+	<svg class="dada-glyph" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+		{#if name === "sidebar"}
+			<rect x="2.5" y="3.5" width="19" height="17" rx="4"/><path d="M9 4v16"/>
+		{:else if name === "new"}
+			<path d="M12 4H7a4 4 0 0 0-4 4v9a4 4 0 0 0 4 4h9a4 4 0 0 0 4-4v-4M17 3.4a2.3 2.3 0 0 1 3.4 3.2l-8.1 8-4 1.1 1-4z"/>
+		{:else if name === "search"}
+			<circle cx="10.5" cy="10.5" r="7.2"/><path d="m16 16 5 5"/>
+		{:else if name === "image"}
+			<rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="9" cy="9" r="1.6"/><path d="m3.5 17 4.3-4a2 2 0 0 1 2.8 0l1.5 1.4m-3 3.1 6.5-6.5a2 2 0 0 1 2.8 0l2.6 2.7"/>
+		{:else if name === "close"}
+			<path d="m6 6 12 12M18 6 6 18"/>
+		{:else if name === "down"}
+			<path d="M12 3.5v17m-7-7 7 7 7-7"/>
+		{:else if name === "chevron"}
+			<path d="m6.5 9 5.5 5.5L17.5 9"/>
+		{:else if name === "plus"}
+			<path d="M12 4v16M4 12h16"/>
+		{:else if name === "home"}
+			<path d="m3 10 9-7.25L21 10v9a2 2 0 0 1-2 2h-4v-7H9v7H5a2 2 0 0 1-2-2z"/>
+		{:else if name === "key"}
+			<circle cx="8" cy="15.5" r="4.5"/><path d="m11.2 12.3 9-9M17.5 6l3.5 3.5M14.5 9l2.5 2.5"/>
+		{:else if name === "settings"}
+			<path d="M3 7h3m5 0h10M3 17h10m5 0h3"/><circle cx="8.5" cy="7" r="2.5"/><circle cx="15.5" cy="17" r="2.5"/>
+		{:else if name === "download"}
+			<path d="M12 3v12m-5-5 5 5 5-5M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/>
+		{:else if name === "file"}
+			<path d="M5 3h9l5 5v13H5zM14 3v6h5"/>
+		{:else if name === "plan"}
+			<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M8 3v4m8-4v4M3 10h18m-12 5 2 2 4-4"/>
+		{:else if name === "learn"}
+			<path d="m2 9 10-5 10 5-10 5zM6 11v5c2.5 3.5 9.5 3.5 12 0v-5m4-2v7"/>
+		{:else if name === "code"}
+			<path d="m7 7-5 5 5 5m10-10 5 5-5 5m-3-14-4 18"/>
+		{:else if name === "pen"}
+			<path d="M4 16 16 4a2.8 2.8 0 0 1 4 4L8 20l-5 1zM14 6l4 4"/>
+		{/if}
+	</svg>
+{/snippet}
+
 
 <div class="dada-shell" class:dada-sidebar-collapsed={sidebarCollapsed}>
 	{#if mobileDrawerOpen}
@@ -700,40 +808,51 @@ onMount(() => {
 	>
 		<div class="dada-sidebar-inner">
 			<div class="dada-sidebar-top">
-				<button
-					type="button"
-					class="dada-new-chat-btn"
-					onclick={startNewChat}
-				>
-					<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-						<path d="M12 5v14M5 12h14" />
+				<a class="dada-brand" href="/" data-no-swup title="返回博客" aria-label="哒哒，返回博客">
+					<svg aria-hidden="true" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round">
+						<path d="M4 13a9 9 0 0 1 9-9h6a9 9 0 0 1 9 9v3a9 9 0 0 1-9 9h-6l-7 4 1-7a9 9 0 0 1-3-6z"/>
+						<path d="M12 13v3m8-3v3" stroke-width="3" stroke-linecap="round"/>
 					</svg>
-					<span>新聊天</span>
-				</button>
-				<button
-					type="button"
-					class="dada-icon-btn"
-					title="收起侧栏"
-					aria-label="收起侧栏"
-					onclick={toggleSidebar}
-				>
-					<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-						<rect x="3" y="4" width="18" height="16" rx="3" />
-						<path d="M9 4v16" />
-					</svg>
+					哒哒
+				</a>
+				<button type="button" class="dada-icon-btn" title="收起侧栏" aria-label="收起侧栏" onclick={toggleSidebar}>
+					{@render icon("sidebar")}
 				</button>
 			</div>
-
-			<div class="dada-history-label">历史对话</div>
+			<div class="dada-tools">
+				<button type="button" class="dada-nav-btn dada-new-chat-btn" onclick={startNewChat}>
+					{@render icon("new")}新聊天
+				</button>
+				{#if searchOpen}
+					<div class="dada-search">
+						{@render icon("search")}
+						<input type="text" aria-label="搜索聊天" placeholder="搜索聊天" bind:value={query} bind:this={searchField} />
+						<button class="dada-icon-btn" type="button" aria-label="关闭搜索" onclick={closeSearch}>
+							{@render icon("close")}
+						</button>
+					</div>
+				{:else}
+					<button type="button" class="dada-nav-btn" onclick={openSearch}>
+						{@render icon("search")}搜索聊天
+					</button>
+				{/if}
+				{#if imageModel}
+					<button type="button" class="dada-nav-btn" onclick={openImageChat}>
+						{@render icon("image")}创作图片
+					</button>
+				{/if}
+			</div>
+			<div class="dada-history-label">{query.trim() ? "搜索结果" : "最近"}</div>
 			<nav class="dada-history-list" aria-label="会话列表">
-				{#each sessions as session (session.id)}
+				{#each recent as session (session.id)}
+
 					<div
 						class="dada-history-item"
 						class:dada-history-active={session.id === activeSessionId}
 					>
 						{#if editingSessionId === session.id}
 							<input
-								class="dada-rename-input"
+								class="dada-rename-input" use:selectTitle
 								type="text"
 								bind:value={editingTitle}
 								maxlength="40"
@@ -742,17 +861,22 @@ onMount(() => {
 								onkeydown={(e) => {
 									if (e.isComposing) return;
 									if (e.key === "Enter") commitRename(session.id);
-									else if (e.key === "Escape") cancelRename();
+									else if (e.key === "Escape") {
+										e.stopPropagation();
+										cancelRename();
+									}
 								}}
 							/>
 						{:else}
 							<button
 								type="button"
 								class="dada-history-main"
+								aria-current={session.id === activeSessionId ? "true" : undefined}
+								title={session.title + " · " + formatSessionTime(session.updatedAt)}
 								onclick={() => selectSession(session.id)}
 							>
 								<span class="dada-history-title">{session.title}</span>
-								<span class="dada-history-time">{formatSessionTime(session.updatedAt)}</span>
+
 							</button>
 							<div class="dada-history-actions">
 								<button
@@ -786,35 +910,22 @@ onMount(() => {
 							</div>
 						{/if}
 					</div>
+				{:else}
+					<p class="dada-history-empty">{query.trim() ? "没有匹配的聊天" : "暂无聊天记录"}</p>
 				{/each}
 			</nav>
 
 			<div class="dada-sidebar-footer">
-				<button
-					type="button"
-					class="dada-quota-card"
-					onclick={() => {
-						modalOpen = true;
-						mobileDrawerOpen = false;
-					}}
-				>
-					<div class="dada-quota-icon">
-						<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-							<circle cx="8" cy="15" r="4" />
-							<path d="M11 12l9-9M16 7l3 3" />
-						</svg>
-					</div>
-					<div class="dada-quota-meta">
-						<span class="dada-quota-title">密钥 / 额度</span>
-						<span class="dada-quota-sub">
-							{quotaSummary.modeText} ·
-							{#if quotaSummary.isKey}
-								¥{formatCnyShort(balance?.remainingCny)}
-							{:else}
-								{quotaSummary.label}
-							{/if}
-						</span>
-					</div>
+				<a class="dada-nav-btn dada-blog" href="/" data-no-swup>
+					{@render icon("home")}返回博客
+				</a>
+				<button type="button" class="dada-quota-card" onclick={() => { modalOpen = true; mobileDrawerOpen = false; }}>
+					<span class="dada-quota-icon">{@render icon("key")}</span>
+					<span class="dada-quota-meta">
+						<span>密钥与额度</span>
+						<span class="dada-quota-sub">{quotaSummary.label}</span>
+					</span>
+					{@render icon("settings")}
 				</button>
 			</div>
 		</div>
@@ -822,70 +933,38 @@ onMount(() => {
 
 	<section class="dada-main" aria-label="哒哒对话工作区">
 		<div class="dada-topbar">
-			<button
-				type="button"
-				class="dada-icon-btn dada-topbar-toggle"
-				title="展开会话栏"
-				aria-label="打开或切换会话栏"
-				onclick={toggleSidebar}
-			>
-				<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-					<rect x="3" y="4" width="18" height="16" rx="3" />
-					<path d="M9 4v16" />
-				</svg>
+			<button type="button" class="dada-icon-btn dada-topbar-toggle" title="打开侧栏" aria-label="打开或切换会话栏" onclick={toggleSidebar}>
+				{@render icon("sidebar")}
 			</button>
-			<button
-				type="button"
-				class="dada-icon-btn dada-topbar-new"
-				title="新聊天"
-				aria-label="开始新聊天"
-				onclick={startNewChat}
-			>
-				<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-					<path d="M12 5v14M5 12h14" />
-				</svg>
-			</button>
-			<div class="dada-topbar-title">
-				<span class="dada-brand-dot" aria-hidden="true"></span>
-				<span>哒哒</span>
-			</div>
-			<button
-				type="button"
-				class="dada-topbar-quota"
-				onclick={() => {
-					modalOpen = true;
-				}}
-			>
+			<span class="dada-topbar-title">哒哒</span>
+			<button type="button" class="dada-topbar-quota" onclick={() => { modalOpen = true; }}>
 				{quotaSummary.badge}
+			</button>
+			<button type="button" class="dada-icon-btn dada-topbar-new" title="新聊天" aria-label="开始新聊天" onclick={startNewChat}>
+				{@render icon("new")}
 			</button>
 		</div>
 
 		{#if isEmptyConversation}
 			<div class="dada-empty-stage">
 				<div class="dada-empty-inner">
-					<h1 class="dada-greeting">我们从哪里开始？</h1>
-					<p class="dada-greeting-sub">
-						哒哒已就绪 · 写代码、推公式、聊想法都可以
-					</p>
-
-					<div class="dada-composer-wrap dada-composer-centered">
+					<h1 class="dada-greeting">{isImageModelSelected ? "想创作什么样的图片？" : "今天想聊些什么？"}</h1>
+					<div class="dada-composer-wrap">
 						{@render composerBox()}
 					</div>
-
-					<div class="dada-starters" aria-label="快捷提问建议">
-						{#each STARTER_PROMPTS as prompt}
-							<button
-								type="button"
-								class="dada-starter-chip"
-								onclick={() => void sendPrompt(prompt)}
-							>
-								{prompt}
-							</button>
-						{/each}
-					</div>
+					{#if !isImageModelSelected}
+						<div class="dada-starters" class:dada-has-draft={!!inputText.trim()} aria-label="快捷提问建议">
+							{#each suggestions as suggestion, index}
+								<button class="dada-starter-chip" type="button" title={STARTER_PROMPTS[index]} onclick={() => void fillSuggestion(index)}>
+									{@render icon(suggestion.icon)}{suggestion.label}
+								</button>
+							{/each}
+						</div>
+					{/if}
 				</div>
 			</div>
 		{:else}
+
 			<!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
 			<div
 				class="dada-messages-scroll"
@@ -907,24 +986,16 @@ onMount(() => {
 							</div>
 						{:else}
 							<article class="dada-msg-row dada-msg-assistant">
-								<div class="dada-avatar" aria-hidden="true">
-									<svg viewBox="0 0 24 24" fill="currentColor">
-										<path d="M12 3.2l1.95 5.3L19.2 10.4l-5.25 1.95L12 17.6l-1.95-5.25L4.8 10.4l5.25-1.9Z" />
-									</svg>
-								</div>
 								<div class="dada-assistant-body">
-									<div class="dada-assistant-meta">
-										<span class="dada-assistant-name">{msg.localFile ? "本地预览" : "哒哒"}</span>
-										{#if msg.localFile}
-											<span class="dada-assistant-model">{msg.localFile.name}</span>
-										{:else if msg.model}
-											<span class="dada-assistant-model">{currentModelLabel(msg.model)}</span>
-										{/if}
-									</div>
-
-									{#if msg.reasoning}
+									{#if msg.localFile}
+										<div class="dada-filename">{@render icon("file")}{msg.localFile.name}</div>
+									{/if}
+									{#if msg.reasoning && !msg.images?.length}
 										<details class="dada-reasoning" open={msg.streaming && !msg.content}>
-											<summary class="dada-reasoning-summary">思考过程</summary>
+											<summary class="dada-reasoning-summary">
+												{msg.streaming && !msg.content ? "正在思考" : "思考过程"}
+												{@render icon("chevron")}
+											</summary>
 											<div class="dada-reasoning-text">{msg.reasoning}</div>
 										</details>
 									{/if}
@@ -954,15 +1025,15 @@ onMount(() => {
 															previewImage = imgUrl;
 														}}
 													>
-														<img src={imgUrl} alt="哒哒生成的图片" class="dada-generated-img" />
+														<img src={imgUrl} alt="哒哒生成的图片" class="dada-generated-img" onload={() => scrollToBottom()} />
 													</button>
 													<div class="dada-image-bar">
 														<a
-															class="dada-img-download"
+															class="dada-img-download" aria-label="下载图片" title="下载图片"
 															href={imgUrl}
 															download={`dada-${msg.id}-${idx + 1}.webp`}
 														>
-															下载图片
+															{@render icon("download")}
 														</a>
 													</div>
 												</figure>
@@ -985,7 +1056,7 @@ onMount(() => {
 											<button
 												type="button"
 												class="dada-msg-action-btn"
-												aria-label="复制整条回复"
+												title="复制整条回复" aria-label="复制整条回复"
 												aria-live="polite"
 												onclick={() => void copyMessage(msg)}
 											>
@@ -999,9 +1070,12 @@ onMount(() => {
 														<rect x="9" y="9" width="13" height="13" rx="2" />
 														<path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
 													</svg>
-													<span>复制</span>
+
 												{/if}
 											</button>
+											{#if msg.model && !msg.localFile}
+												<span class="dada-assistant-model">{currentModelLabel(msg.model)}</span>
+											{/if}
 										</div>
 									{/if}
 								</div>
@@ -1012,6 +1086,11 @@ onMount(() => {
 			</div>
 
 			<div class="dada-composer-dock">
+				{#if !shouldAutoScroll}
+					<button class="dada-jump" type="button" aria-label="回到最新消息" title="回到最新消息" onclick={() => scrollToBottom(true)}>
+						{@render icon("down")}
+					</button>
+				{/if}
 				<div class="dada-composer-wrap">
 					{@render composerBox()}
 				</div>
@@ -1073,6 +1152,12 @@ onMount(() => {
 </div>
 
 <svelte:window
+	onkeydown={handleAppKey}
+	onresize={() => {
+		if (window.innerWidth >= 860) mobileDrawerOpen = false;
+		resizeTextarea();
+		scrollToBottom();
+	}}
 	ondragover={handleFileDrop}
 	ondrop={handleFileDrop}
 />
@@ -1085,8 +1170,8 @@ onMount(() => {
 			class="dada-textarea"
 			rows="1"
 			placeholder={isImageModelSelected
-				? "描述你想生成的画面（风格、主体、光影）…（Enter 开始生图）"
-				: "问问哒哒任何问题…（Enter 发送，Shift + Enter 换行）"}
+				? "描述你想生成的图片"
+				: "有问题，尽管问"}
 			aria-label="输入消息"
 			oninput={() => { fileError = ""; resizeTextarea(); }}
 			onpaste={(event) => {
@@ -1100,30 +1185,24 @@ onMount(() => {
 		></textarea>
 
 		<div class="dada-composer-bar">
-			<div class="dada-composer-left">
-				<div class="dada-model-wrap">
-					<select
-						class="dada-model-select"
-						aria-label="选择模型"
-						value={selectedModel}
-						onchange={handleModelChange}
-					>
-						{#each models as m (m.id)}
-							<option value={m.id}>{m.label}</option>
-						{/each}
-					</select>
-				</div>
-
-				<button
-					type="button"
-					class="dada-composer-quota"
-					onclick={() => {
-						modalOpen = true;
-					}}
-				>
-					<span class="dada-quota-dot" class:dada-quota-dot-key={quotaSummary.isKey}></span>
-					<span>{quotaSummary.label}</span>
-				</button>
+			<input hidden type="file" accept=".py,.html,.htm" bind:this={filePicker}
+				onchange={() => {
+					const file = filePicker.files?.[0];
+					filePicker.value = "";
+					if (file) void previewFile(file);
+				}}
+			/>
+			<button class="dada-icon-btn dada-attach" type="button" aria-label="选择 Python 或 HTML 文件在本地预览" title="本地预览 Python 或 HTML 文件" disabled={isGenerating} onclick={() => filePicker.click()}>
+				{@render icon("plus")}
+			</button>
+			<div class="dada-model-wrap">
+				<span aria-hidden="true">{currentModelLabel(selectedModel)}</span>
+				{@render icon("chevron")}
+				<select class="dada-model-select" aria-label="选择模型" value={selectedModel} onchange={handleModelChange}>
+					{#each models as m (m.id)}
+						<option value={m.id}>{m.label}</option>
+					{/each}
+				</select>
 			</div>
 
 			{#if isGenerating}
@@ -1154,574 +1233,281 @@ onMount(() => {
 			{/if}
 		</div>
 	</div>
-	<p class="dada-composer-hint">
-		{#if fileError}
-			{fileError}
-		{:else if balance?.unconfigured}
-			预览模式：请先在 <code>src/components/dada/config.ts</code> 配置 Cloudflare Worker 地址
-		{:else}
-			可拖入 .py 或 .html 在本地预览 · 会话仅保存在本机 · 重要信息请核实
-		{/if}
-	</p>
+	{#if fileError || balance?.unconfigured}
+		<p role="alert" class="dada-composer-alert">{fileError || "模型服务尚未配置，暂时只能本地预览。"}</p>
+	{/if}
 {/snippet}
 
 <style>
 	.dada-shell {
-		--dada-bg: rgba(9, 10, 14, 0.86);
-		--dada-panel: rgba(16, 17, 22, 0.82);
-		--dada-surface: rgba(255, 255, 255, 0.045);
-		--dada-surface-hover: rgba(255, 255, 255, 0.085);
-		--dada-border: rgba(255, 255, 255, 0.1);
-		--dada-border-soft: rgba(255, 255, 255, 0.07);
-		--dada-text: #f4f5f8;
-		--dada-text-muted: rgba(226, 229, 240, 0.62);
-		--dada-text-dim: rgba(226, 229, 240, 0.44);
-		--dada-accent-bg: linear-gradient(170deg, #ffffff, #d3d3d9);
-		--dada-accent-fg: #121211;
-		--dada-nav-safe: calc(clamp(12px, 1.5vw, 22px) + 52px);
-
-		position: relative;
+		--dada-bg: #18191b;
+		--dada-panel: #1c1d20;
+		--dada-border: rgb(255 255 255 / 9%);
+		--dada-text: #f5f5f5;
+		--dada-text-dim: #a1a1a7;
+		--dada-text-muted: #b4b4b8;
+		--body-size: clamp(16px, 10px + .48vw, 22px);
+		--thread: clamp(800px, 540px + 25vw, 1180px);
+		--rail: clamp(264px, 16.25vw, 416px);
+		--gutter: clamp(24px, 4vw, 80px);
 		display: flex;
 		width: 100%;
 		height: 100dvh;
-		padding-top: var(--dada-nav-safe);
-		box-sizing: border-box;
+		overflow: hidden;
+		background: var(--dada-bg);
 		color: var(--dada-text);
-		color-scheme: dark;
-		overflow: hidden;
+		font: 400 var(--body-size)/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+		letter-spacing: normal;
+		scrollbar-color: #48494d transparent;
 	}
-
-	/* === Sidebar === */
-	.dada-sidebar {
+	.dada-shell :global(*) { box-sizing: border-box; scrollbar-width: thin; }
+	button, a { cursor: pointer; }
+	button, input, textarea, select { font: inherit; color: inherit; }
+	button:disabled { cursor: default; }
+	.dada-shell :global(:focus-visible) { outline: 2px solid #87baff; outline-offset: -2px; }
+	.dada-glyph { width: 1.22em; height: 1.22em; flex: none; }
+	.dada-icon-btn, .dada-mini-btn {
+		display: inline-grid;
+		place-items: center;
 		flex: none;
-		width: 264px;
-		height: 100%;
-		overflow: hidden;
-		transition: width 0.24s cubic-bezier(0.25, 0.46, 0.45, 0.94);
-		border-right: 1px solid var(--dada-border-soft);
+		width: 2.2em;
+		height: 2.2em;
+		border-radius: .6em;
+	}
+	.dada-icon-btn:hover, .dada-mini-btn:hover, .dada-nav-btn:hover, .dada-quota-card:hover {
+		background: rgb(255 255 255 / 6%);
+	}
+
+	/* Conversation list */
+	.dada-sidebar {
+		width: var(--rail);
+		flex: none;
 		background: var(--dada-panel);
-		backdrop-filter: blur(22px);
-		-webkit-backdrop-filter: blur(22px);
+		color: #d3d4d7;
+		border-right: 1px solid var(--dada-border);
+		font-size: clamp(15px, 9px + .47vw, 21px);
 	}
-
-	.dada-shell.dada-sidebar-collapsed .dada-sidebar {
-		width: 0;
-		border-right-color: transparent;
-	}
-
 	.dada-sidebar-inner {
 		display: flex;
 		flex-direction: column;
-		width: 264px;
 		height: 100%;
-		padding: 12px 10px 14px;
-		box-sizing: border-box;
+		padding: max(.55em, env(safe-area-inset-top)) 0 max(.55em, env(safe-area-inset-bottom));
 	}
-
+	.dada-sidebar-top, .dada-brand, .dada-nav-btn, .dada-quota-card, .dada-search {
+		display: flex;
+		align-items: center;
+		gap: .68em;
+	}
 	.dada-sidebar-top {
-		display: flex;
-		align-items: center;
-		gap: 6px;
-		margin-bottom: 12px;
+		justify-content: space-between;
+		padding: 0 .75em 0 1.18em;
+		margin-bottom: .65em;
 	}
-
-	.dada-new-chat-btn {
-		flex: 1;
-		display: flex;
-		align-items: center;
-		gap: 8px;
-		height: 38px;
-		padding: 0 12px;
-		border-radius: 12px;
-		border: 1px solid var(--dada-border);
-		background: var(--dada-surface);
-		color: var(--dada-text);
-		font-size: 0.88rem;
+	.dada-brand {
 		font-weight: 600;
-		cursor: pointer;
-		transition: background 0.15s, border-color 0.15s;
+		color: #f7f7f8;
+		gap: .52em;
+		font-size: 1.08em;
 	}
-
-	.dada-new-chat-btn:hover {
-		background: var(--dada-surface-hover);
-		border-color: rgba(255, 255, 255, 0.18);
+	.dada-brand svg { width: 1.3em; height: 1.3em; }
+	.dada-tools, .dada-sidebar-footer { padding: 0 .58em; }
+	.dada-nav-btn, .dada-search, .dada-quota-card, .dada-history-item {
+		width: 100%;
+		min-height: 2.45em;
+		border-radius: .7em;
+		text-align: left;
 	}
-
-	.dada-new-chat-btn svg {
-		width: 16px;
-		height: 16px;
-	}
-
-	.dada-icon-btn {
-		display: grid;
-		place-items: center;
-		width: 34px;
-		height: 34px;
-		flex: none;
-		border-radius: 10px;
-		border: 1px solid transparent;
+	.dada-nav-btn, .dada-search, .dada-quota-card { padding: .18em .64em; }
+	.dada-search { background: #303136; padding-right: .1em; }
+	.dada-search input, .dada-rename-input {
+		width: 100%;
+		min-width: 0;
 		background: transparent;
-		color: var(--dada-text-muted);
-		cursor: pointer;
-		transition: background 0.15s, color 0.15s;
+		outline: none;
+		color: white;
 	}
-
-	.dada-icon-btn:hover {
-		background: var(--dada-surface-hover);
-		color: #fff;
-	}
-
-	.dada-icon-btn svg {
-		width: 18px;
-		height: 18px;
-	}
-
-	.dada-history-label {
-		padding: 4px 10px 6px;
-		font-size: 0.72rem;
-		font-weight: 600;
-		letter-spacing: 0.04em;
-		color: var(--dada-text-dim);
-	}
-
+	.dada-history-label { color: #97989d; font-weight: 500; padding: 1.55em 1.2em .6em; }
 	.dada-history-list {
 		flex: 1;
 		min-height: 0;
 		overflow-y: auto;
-		display: flex;
-		flex-direction: column;
-		gap: 2px;
-		padding-right: 2px;
+		overscroll-behavior: contain;
+		padding: 0 .58em;
 	}
-
-	.dada-history-list::-webkit-scrollbar,
-	.dada-messages-scroll::-webkit-scrollbar {
-		width: 6px;
-	}
-
-	.dada-history-list::-webkit-scrollbar-thumb,
-	.dada-messages-scroll::-webkit-scrollbar-thumb {
-		background: rgba(255, 255, 255, 0.16);
-		border-radius: 999px;
-	}
-
-	.dada-history-list::-webkit-scrollbar-track,
-	.dada-messages-scroll::-webkit-scrollbar-track {
-		background: transparent;
-	}
-
+	.dada-history-empty { margin: .4em .8em; color: var(--dada-text-dim); font-size: .9em; }
 	.dada-history-item {
 		position: relative;
 		display: flex;
 		align-items: center;
-		border-radius: 10px;
-		transition: background 0.14s;
+		margin-bottom: 1px;
+		min-height: 2.32em;
 	}
-
-	.dada-history-item:hover {
-		background: rgba(255, 255, 255, 0.06);
-	}
-
-	.dada-history-active {
-		background: rgba(255, 255, 255, 0.1);
-	}
-
-	.dada-history-main {
-		flex: 1;
+	.dada-history-item:hover, .dada-history-item:focus-within { background: #27282c; }
+	.dada-history-item.dada-history-active { background: #2d2e33; color: white; }
+	.dada-history-main, .dada-rename-input {
 		min-width: 0;
-		display: flex;
-		flex-direction: column;
-		align-items: flex-start;
-		gap: 2px;
-		padding: 8px 10px;
-		border: 0;
-		background: transparent;
-		color: inherit;
-		text-align: left;
-		cursor: pointer;
-	}
-
-	.dada-history-title {
+		min-height: 2.32em;
 		width: 100%;
+		padding: .28em .64em;
+		text-align: left;
+		border-radius: inherit;
+	}
+	.dada-history-title, .dada-quota-sub {
+		display: block;
+		white-space: nowrap;
 		overflow: hidden;
 		text-overflow: ellipsis;
-		white-space: nowrap;
-		font-size: 0.85rem;
-		font-weight: 500;
-		color: var(--dada-text);
 	}
-
-	.dada-history-time {
-		font-size: 0.7rem;
-		color: var(--dada-text-dim);
-	}
-
 	.dada-history-actions {
-		display: flex;
-		align-items: center;
-		gap: 2px;
-		padding-right: 6px;
-		opacity: 0;
-		transition: opacity 0.14s;
-	}
-
-	.dada-history-item:hover .dada-history-actions,
-	.dada-history-item:focus-within .dada-history-actions,
-	.dada-history-active .dada-history-actions {
-		opacity: 1;
-	}
-
-	.dada-mini-btn {
-		display: grid;
-		place-items: center;
-		min-width: 24px;
-		height: 24px;
-		padding: 0 4px;
-		border: 0;
-		border-radius: 6px;
-		background: transparent;
-		color: var(--dada-text-muted);
-		cursor: pointer;
-		transition: background 0.14s, color 0.14s;
-	}
-
-	.dada-mini-btn:hover {
-		background: rgba(255, 255, 255, 0.12);
-		color: #fff;
-	}
-
-	.dada-mini-danger {
-		background: rgba(248, 113, 113, 0.22);
-		color: #fca5a5;
-	}
-
-	.dada-mini-btn svg {
-		width: 13px;
-		height: 13px;
-	}
-
-	.dada-confirm-text {
-		font-size: 0.68rem;
-		font-weight: 600;
-		white-space: nowrap;
-	}
-
-	.dada-rename-input {
-		width: 100%;
-		margin: 4px 6px;
-		padding: 6px 8px;
-		border-radius: 8px;
-		border: 1px solid rgba(255, 255, 255, 0.3);
-		background: rgba(0, 0, 0, 0.45);
-		color: #fff;
-		font-size: 0.85rem;
-		outline: none;
-	}
-
-	.dada-sidebar-footer {
-		margin-top: 10px;
-		padding-top: 10px;
-		border-top: 1px solid var(--dada-border-soft);
-	}
-
-	.dada-quota-card {
-		display: flex;
-		align-items: center;
-		gap: 10px;
-		width: 100%;
-		padding: 10px;
-		border-radius: 14px;
-		border: 1px solid var(--dada-border);
-		background: var(--dada-surface);
-		color: var(--dada-text);
-		text-align: left;
-		cursor: pointer;
-		transition: background 0.15s, border-color 0.15s;
-	}
-
-	.dada-quota-card:hover {
-		background: var(--dada-surface-hover);
-		border-color: rgba(255, 255, 255, 0.18);
-	}
-
-	.dada-quota-icon {
-		display: grid;
-		place-items: center;
-		width: 32px;
-		height: 32px;
+		display: none;
 		flex: none;
-		border-radius: 10px;
-		background: rgba(255, 255, 255, 0.08);
-		color: #fff;
+		padding-right: .25em;
 	}
-
-	.dada-quota-icon svg {
-		width: 16px;
-		height: 16px;
+	.dada-history-item:hover .dada-history-actions,
+	.dada-history-item:focus-within .dada-history-actions { display: flex; }
+	.dada-mini-btn { width: 1.9em; height: 1.9em; color: #b4b5ba; }
+	.dada-mini-btn svg { width: .98em; height: .98em; }
+	.dada-mini-danger { color: #ffaaaa; width: auto; padding: 0 .22em; }
+	.dada-confirm-text { font-size: .82em; }
+	.dada-sidebar-footer {
+		margin-top: .5em;
+		padding-top: .4em;
+		border-top: 1px solid rgb(255 255 255 / 5%);
 	}
-
-	.dada-quota-meta {
+	.dada-quota-card { margin-top: .25em; padding-block: .44em; gap: .58em; }
+	.dada-quota-meta { min-width: 0; flex: 1; font-size: .93em; color: #ededee; }
+	.dada-quota-sub { font-size: .83em; color: #a6a7ac; }
+	.dada-quota-icon {
+		width: 1.65em;
+		height: 1.65em;
+		border-radius: 50%;
 		display: grid;
-		gap: 2px;
-		min-width: 0;
+		place-items: center;
+		background: #f5ab3e;
+		color: #41280e;
 	}
-
-	.dada-quota-title {
-		font-size: 0.84rem;
-		font-weight: 620;
-		color: #fff;
-	}
-
-	.dada-quota-sub {
-		font-size: 0.74rem;
-		color: var(--dada-text-muted);
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-		font-variant-numeric: tabular-nums;
-	}
-
-	/* === Main Area === */
+	.dada-quota-icon :global(svg) { width: 1em; height: 1em; }
+	.dada-topbar, .dada-drawer-backdrop { display: none; }
 	.dada-main {
-		position: relative;
-		flex: 1;
 		min-width: 0;
 		height: 100%;
 		display: flex;
+		flex: 1;
 		flex-direction: column;
 	}
-
+	.dada-sidebar-collapsed .dada-topbar { display: flex; }
 	.dada-topbar {
-		display: flex;
 		align-items: center;
-		gap: 6px;
-		height: 46px;
-		padding: 0 14px;
 		flex: none;
+		gap: .5em;
+		padding: max(.55em, env(safe-area-inset-top)) .85em .55em;
+	}
+	.dada-topbar-title { font-weight: 600; font-size: 1.03em; }
+	.dada-topbar-quota { margin-left: auto; font-size: .82em; color: var(--dada-text-muted); padding: .62em; }
+	@media (min-width: 860px) {
+		.dada-sidebar-collapsed .dada-sidebar { display: none; }
 	}
 
-	.dada-topbar-toggle,
-	.dada-topbar-new {
-		display: none;
-	}
-
-	.dada-shell.dada-sidebar-collapsed .dada-topbar-toggle,
-	.dada-shell.dada-sidebar-collapsed .dada-topbar-new {
-		display: grid;
-	}
-
-	.dada-topbar-title {
-		display: inline-flex;
-		align-items: center;
-		gap: 7px;
-		font-size: 0.92rem;
-		font-weight: 650;
-		color: rgba(255, 255, 255, 0.88);
-		margin-left: 2px;
-	}
-
-	.dada-brand-dot {
-		width: 8px;
-		height: 8px;
-		border-radius: 50%;
-		background: linear-gradient(145deg, #fff, #9ca3af);
-		box-shadow: 0 0 10px rgba(255, 255, 255, 0.55);
-	}
-
-	.dada-topbar-quota {
-		margin-left: auto;
-		display: none;
-		align-items: center;
-		padding: 5px 11px;
-		border-radius: 999px;
-		border: 1px solid var(--dada-border);
-		background: var(--dada-surface);
-		color: var(--dada-text);
-		font-size: 0.74rem;
-		font-variant-numeric: tabular-nums;
-		cursor: pointer;
-	}
-
-	/* === Empty State === */
+	/* New conversation */
 	.dada-empty-stage {
 		flex: 1;
-		display: grid;
-		place-items: center;
-		padding: 0 18px 8vh;
+		min-height: 0;
+		display: flex;
 		overflow-y: auto;
+		padding: 1em var(--gutter) max(1.2em, 10dvh);
 	}
-
 	.dada-empty-inner {
-		width: min(100%, 48rem);
-		display: flex;
-		flex-direction: column;
-		align-items: center;
-		gap: 14px;
-		animation: dada-rise 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+		width: min(100%, var(--thread));
+		min-width: 0;
+		margin: auto;
 	}
-
 	.dada-greeting {
-		margin: 0;
-		font-size: clamp(1.75rem, 3.6vw, 2.35rem);
-		font-weight: 650;
-		letter-spacing: -0.02em;
 		text-align: center;
-		background: linear-gradient(180deg, #ffffff 30%, rgba(255, 255, 255, 0.72));
-		background-clip: text;
-		-webkit-background-clip: text;
-		color: transparent;
+		margin: 0 0 1em;
+		font-weight: 550;
+		font-size: 1.75em;
+		letter-spacing: -.025em;
+		line-height: 1.3;
 	}
-
-	.dada-greeting-sub {
-		margin: -6px 0 8px;
-		font-size: 0.9rem;
-		color: var(--dada-text-muted);
-		text-align: center;
-	}
-
-	.dada-composer-centered {
-		width: 100%;
-	}
-
 	.dada-starters {
+		margin-top: 1.2em;
 		display: flex;
-		flex-wrap: wrap;
 		justify-content: center;
-		gap: 8px;
-		margin-top: 6px;
-		max-width: 44rem;
+		gap: .6em;
+		flex-wrap: wrap;
 	}
-
+	.dada-starters.dada-has-draft { visibility: hidden; }
 	.dada-starter-chip {
-		padding: 8px 14px;
-		border-radius: 999px;
-		border: 1px solid var(--dada-border);
-		background: rgba(255, 255, 255, 0.04);
-		color: rgba(244, 245, 248, 0.8);
-		font-size: 0.82rem;
-		cursor: pointer;
-		transition: background 0.16s, border-color 0.16s, transform 0.16s;
+		display: inline-flex;
+		align-items: center;
+		font-size: .86em;
+		gap: .48em;
+		padding: .63em 1em;
+		border-radius: 2em;
+		border: 1px solid #3b3c3f;
+		color: #d4d4d7;
 	}
+	.dada-starter-chip:hover { background: #28292c; }
+	.dada-starter-chip:nth-child(1) :global(svg) { color: #93bafa; }
+	.dada-starter-chip:nth-child(2) :global(svg) { color: #f3bb70; }
+	.dada-starter-chip:nth-child(3) :global(svg) { color: #85d1b3; }
+	.dada-starter-chip:nth-child(4) :global(svg) { color: #c39ce8; }
 
-	.dada-starter-chip:hover {
-		background: rgba(255, 255, 255, 0.1);
-		border-color: rgba(255, 255, 255, 0.22);
-		color: #fff;
-		transform: translateY(-1px);
-	}
-
-	/* === Messages Stream === */
+	/* Keep replies and input on the same axis. */
 	.dada-messages-scroll {
 		flex: 1;
 		min-height: 0;
 		overflow-y: auto;
-		padding: 12px 18px 24px;
 		overscroll-behavior: contain;
+		padding: 2em var(--gutter) 1.35em;
 	}
-
-	.dada-messages-list {
-		width: min(100%, 48rem);
-		margin: 0 auto;
-		display: flex;
-		flex-direction: column;
-		gap: 24px;
+	.dada-messages-list, .dada-composer-wrap {
+		width: min(100%, var(--thread));
+		min-width: 0;
+		margin-inline: auto;
 	}
-
-	.dada-msg-row {
-		display: flex;
-		width: 100%;
-	}
-
-	.dada-msg-user {
-		justify-content: flex-end;
-	}
-
+	.dada-messages-list { display: flex; flex-direction: column; gap: 2.35em; }
+	.dada-msg-row { display: flex; min-width: 0; }
+	.dada-msg-user { justify-content: flex-end; }
 	.dada-user-bubble {
-		max-width: min(82%, 38rem);
-		padding: 11px 16px;
-		border-radius: 20px 20px 6px 20px;
-		background: rgba(255, 255, 255, 0.1);
-		border: 1px solid rgba(255, 255, 255, 0.12);
-		backdrop-filter: blur(12px);
-		color: #fff;
-		font-size: 0.96rem;
-		line-height: 1.62;
+		max-width: 70%;
+		padding: .65em 1.14em;
+		border-radius: 1.55em;
+		background: #2e2e2f;
+		line-height: 1.68;
 		white-space: pre-wrap;
 		overflow-wrap: anywhere;
 	}
-
-	.dada-msg-assistant {
-		align-items: flex-start;
-		gap: 12px;
-	}
-
-	.dada-avatar {
-		display: grid;
-		place-items: center;
-		width: 30px;
-		height: 30px;
-		flex: none;
-		margin-top: 2px;
-		border-radius: 50%;
-		background: linear-gradient(155deg, #27272e, #121216);
-		border: 1px solid rgba(255, 255, 255, 0.14);
-		color: #f6f4ef;
-	}
-
-	.dada-avatar svg {
-		width: 15px;
-		height: 15px;
-	}
-
 	.dada-assistant-body {
-		flex: 1;
+		width: 100%;
 		min-width: 0;
 		display: flex;
 		flex-direction: column;
-		gap: 6px;
+		gap: .48em;
 	}
-
-	.dada-assistant-meta {
+	.dada-assistant-model { font-size: .76em; color: var(--dada-text-dim); }
+	.dada-filename, .dada-reasoning-summary {
 		display: flex;
 		align-items: center;
-		gap: 8px;
-		font-size: 0.78rem;
-	}
-
-	.dada-assistant-name {
-		font-weight: 650;
-		color: rgba(255, 255, 255, 0.9);
-	}
-
-	.dada-assistant-model {
-		color: var(--dada-text-dim);
-		padding: 1px 7px;
-		border-radius: 999px;
-		background: rgba(255, 255, 255, 0.05);
-		border: 1px solid rgba(255, 255, 255, 0.07);
-	}
-
-	.dada-reasoning {
-		border-radius: 12px;
-		border: 1px solid rgba(255, 255, 255, 0.08);
-		background: rgba(255, 255, 255, 0.03);
-		padding: 8px 12px;
-		font-size: 0.84rem;
+		gap: .4em;
 		color: var(--dada-text-muted);
+		font-size: .9em;
+		overflow-wrap: anywhere;
 	}
-
-	.dada-reasoning-summary {
-		cursor: pointer;
-		font-weight: 600;
-		user-select: none;
-	}
-
+	.dada-reasoning-summary { cursor: pointer; width: fit-content; list-style: none; }
+	.dada-reasoning-summary::-webkit-details-marker { display: none; }
+	.dada-reasoning-summary :global(svg) { width: 1em; transform: rotate(-90deg); }
+	.dada-reasoning[open] :global(svg) { transform: none; }
 	.dada-reasoning-text {
-		margin-top: 6px;
+		margin: .6em 0;
+		padding-left: 1em;
+		border-left: 2px solid #48484b;
+		font-size: .9em;
+		color: var(--dada-text-muted);
 		white-space: pre-wrap;
-		line-height: 1.55;
-		color: rgba(226, 229, 240, 0.56);
+		overflow-wrap: anywhere;
 	}
+	.dada-markdown :global(.dada-h:first-child) { margin-top: 0; }
 
 	.dada-thinking-dots {
 		display: inline-flex;
@@ -1770,20 +1556,20 @@ onMount(() => {
 	.dada-msg-actions {
 		display: flex;
 		align-items: center;
-		gap: 6px;
-		margin-top: 2px;
+		gap: 8px;
+		margin: 5px 0 0 -7px;
 	}
 
 	.dada-msg-action-btn {
 		display: inline-flex;
 		align-items: center;
 		gap: 5px;
-		padding: 4px 9px;
+		padding: 7px;
 		border-radius: 8px;
 		border: 1px solid transparent;
 		background: transparent;
 		color: var(--dada-text-dim);
-		font-size: 0.76rem;
+		font-size: var(--body-size);
 		cursor: pointer;
 		transition: background 0.14s, color 0.14s;
 	}
@@ -1794,15 +1580,15 @@ onMount(() => {
 	}
 
 	.dada-msg-action-btn svg {
-		width: 13px;
-		height: 13px;
+		width: 1em;
+		height: 1em;
 	}
 
 	/* === Markdown Content (scoped under .dada-markdown) === */
 	.dada-markdown {
-		font-size: 0.96rem;
-		line-height: 1.72;
-		color: rgba(244, 245, 248, 0.94);
+		font-size: var(--body-size);
+		line-height: 1.7;
+		color: #f2f2f3;
 		overflow-wrap: anywhere;
 	}
 
@@ -1826,18 +1612,18 @@ onMount(() => {
 	}
 
 	.dada-markdown :global(.dada-h1) {
-		font-size: 1.45rem;
+		font-size: 1.45em;
 	}
 	.dada-markdown :global(.dada-h2) {
-		font-size: 1.25rem;
+		font-size: 1.25em;
 	}
 	.dada-markdown :global(.dada-h3) {
-		font-size: 1.1rem;
+		font-size: 1.1em;
 	}
 	.dada-markdown :global(.dada-h4),
 	.dada-markdown :global(.dada-h5),
 	.dada-markdown :global(.dada-h6) {
-		font-size: 1rem;
+		font-size: 1em;
 	}
 
 	.dada-markdown :global(.dada-list) {
@@ -1873,8 +1659,8 @@ onMount(() => {
 	}
 
 	.dada-markdown :global(.dada-link) {
-		color: #93c5fd;
-		text-decoration: underline;
+		color: #66adff;
+		text-decoration: none;
 		text-underline-offset: 3px;
 	}
 
@@ -1887,9 +1673,9 @@ onMount(() => {
 		font-size: 0.88em;
 	}
 
-	.dada-user-code { width: min(100%, 44rem); min-width: 0; }
+	.dada-user-code { width: min(100%, 46em); min-width: 0; }
 	.dada-markdown :global(.dada-output) {
-		background: #14161d;
+		background: #202123;
 		border-top: 1px solid rgba(255,255,255,0.12);
 	}
 	.dada-markdown :global(.dada-output-title) {
@@ -1902,7 +1688,7 @@ onMount(() => {
 	.dada-markdown :global(.dada-output-text) {
 		white-space: pre-wrap;
 		overflow-wrap: anywhere;
-		font: 0.86rem/1.55 ui-monospace, monospace;
+		font: 0.86em/1.55 ui-monospace, monospace;
 		background: transparent;
 		color: #f5f6fa;
 		padding: 0 14px 13px;
@@ -1928,7 +1714,7 @@ onMount(() => {
 		margin: 0.85em 0;
 		border-radius: 14px;
 		border: 1px solid rgba(255, 255, 255, 0.1);
-		background: rgba(6, 7, 10, 0.88);
+		background: #101112;
 		overflow: hidden;
 	}
 
@@ -1942,7 +1728,7 @@ onMount(() => {
 	}
 
 	.dada-markdown :global(.dada-codelang) {
-		font-size: 0.73rem;
+		font-size: 0.8em;
 		font-family: var(--font-jetbrains-mono), ui-monospace, monospace;
 		color: rgba(226, 229, 240, 0.62);
 		text-transform: lowercase;
@@ -1955,7 +1741,7 @@ onMount(() => {
 		border-radius: 7px;
 		padding: 4px 12px;
 		min-height: 32px;
-		font-size: 0.78rem;
+		font-size: 0.84em;
 		touch-action: manipulation;
 		cursor: pointer;
 		transition: background 0.14s, color 0.14s;
@@ -1977,7 +1763,7 @@ onMount(() => {
 		padding: 13px 15px;
 		overflow-x: auto;
 		font-family: var(--font-jetbrains-mono), ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-		font-size: 0.85rem;
+		font-size: 0.87em;
 		line-height: 1.58;
 		color: #e5e7eb;
 		scrollbar-width: thin;
@@ -2026,104 +1812,72 @@ onMount(() => {
 	}
 
 	.dada-markdown :global(.dada-table-wrap) {
-		margin: 0.8em 0;
+		margin: 1em 0;
+		max-width: 100%;
 		overflow-x: auto;
-		border-radius: 12px;
-		border: 1px solid rgba(255, 255, 255, 0.1);
 	}
-
 	.dada-markdown :global(.dada-table) {
 		width: 100%;
 		border-collapse: collapse;
-		font-size: 0.88rem;
+		font-size: .97em;
+		line-height: 1.55;
+		overflow-wrap: normal;
 	}
-
 	.dada-markdown :global(.dada-table th),
 	.dada-markdown :global(.dada-table td) {
-		padding: 8px 12px;
-		border-bottom: 1px solid rgba(255, 255, 255, 0.08);
 		text-align: left;
+		padding: .72em .9em .72em 0;
+		border-bottom: 1px solid rgb(255 255 255 / 7%);
 	}
-
 	.dada-markdown :global(.dada-table th) {
-		background: rgba(255, 255, 255, 0.06);
-		font-weight: 650;
-		color: #fff;
+		font-weight: 600;
+		color: white;
+		padding-block: .35em;
+		border-color: rgb(255 255 255 / 16%);
 	}
-
-	.dada-markdown :global(.dada-table tr:last-child td) {
-		border-bottom: 0;
-	}
-
+	.dada-markdown :global(.dada-table tr:last-child td) { border: none; }
 	.dada-markdown :global(.dada-math-block) {
-		margin: 0.8em 0;
-		padding: 10px 12px;
+		margin: .75em 0;
+		padding-block: .2em;
 		overflow-x: auto;
-		border-radius: 12px;
-		background: rgba(255, 255, 255, 0.03);
-		border: 1px solid rgba(255, 255, 255, 0.07);
+		text-align: center;
 	}
+	.dada-markdown :global(.katex-display) { margin: .25em 0; }
 
 	.dada-markdown :global(.katex) {
 		color: #f4f5f8;
 	}
 
-	/* === Generated Images === */
+	/* Generated images */
 	.dada-image-grid {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 10px;
-		margin-top: 6px;
+		display: grid;
+		gap: .7em;
+		grid-template-columns: minmax(0, 1fr);
+		width: min(100%, clamp(510px, 30vw, 760px));
 	}
-
 	.dada-image-card {
 		margin: 0;
-		width: min(100%, 380px);
-		border-radius: 16px;
-		border: 1px solid rgba(255, 255, 255, 0.12);
-		background: rgba(12, 13, 18, 0.8);
+		position: relative;
+		border-radius: 1.05em;
 		overflow: hidden;
 	}
-
-	.dada-image-btn {
-		display: block;
-		width: 100%;
-		padding: 0;
-		border: 0;
-		background: transparent;
-		cursor: zoom-in;
-	}
-
-	.dada-generated-img {
+	.dada-image-btn, .dada-generated-img {
 		display: block;
 		width: 100%;
 		height: auto;
+		cursor: zoom-in;
 	}
-
-	.dada-image-bar {
-		display: flex;
-		justify-content: flex-end;
-		padding: 7px 12px;
-		border-top: 1px solid rgba(255, 255, 255, 0.08);
-		background: rgba(255, 255, 255, 0.03);
-	}
-
+	.dada-image-bar { position: absolute; bottom: .75em; right: .75em; }
 	.dada-img-download {
-		font-size: 0.76rem;
-		font-weight: 600;
-		color: rgba(244, 245, 248, 0.88);
-		text-decoration: none;
-		padding: 3px 10px;
-		border-radius: 8px;
-		border: 1px solid rgba(255, 255, 255, 0.14);
-		background: rgba(255, 255, 255, 0.06);
-		transition: background 0.15s, color 0.15s;
+		display: grid;
+		place-items: center;
+		width: max(2.2em, 40px);
+		height: max(2.2em, 40px);
+		border-radius: 50%;
+		background: rgb(23 23 23 / 72%);
+		color: white;
 	}
-
-	.dada-img-download:hover {
-		background: rgba(255, 255, 255, 0.16);
-		color: #fff;
-	}
+	.dada-img-download:hover { background: #171717; }
 
 	.dada-copy-dialog {
 		margin: auto;
@@ -2217,258 +1971,151 @@ onMount(() => {
 		cursor: pointer;
 	}
 
-	/* === Composer Pill === */
+	/* Composer */
 	.dada-composer-dock {
-		flex: none;
-		padding: 6px 18px max(14px, env(safe-area-inset-bottom));
-		background: linear-gradient(to top, rgba(9, 10, 14, 0.94) 58%, transparent);
-	}
-
-	.dada-composer-wrap {
-		width: min(100%, 48rem);
-		margin: 0 auto;
-	}
-
-	.dada-composer-card {
-		display: flex;
-		flex-direction: column;
-		gap: 8px;
-		padding: 12px 12px 10px 18px;
-		border-radius: 26px;
-		background: linear-gradient(160deg, rgba(32, 33, 40, 0.88), rgba(15, 16, 21, 0.92));
-		border: 1px solid rgba(255, 255, 255, 0.12);
-		backdrop-filter: blur(20px);
-		-webkit-backdrop-filter: blur(20px);
-		box-shadow: 0 12px 38px rgba(0, 0, 0, 0.42);
-		transition: border-color 0.16s, box-shadow 0.16s;
-	}
-
-	.dada-composer-card:focus-within {
-		border-color: rgba(255, 255, 255, 0.28);
-		box-shadow: 0 14px 42px rgba(0, 0, 0, 0.52);
-	}
-
-	.dada-textarea {
-		width: 100%;
-		min-height: 26px;
-		max-height: 180px;
-		padding: 2px 4px 0 0;
-		border: 0;
-		background: transparent;
-		color: #fff;
-		font-family: inherit;
-		font-size: 0.97rem;
-		line-height: 1.55;
-		resize: none;
-		outline: none;
-		overflow-y: auto;
-	}
-
-	.dada-textarea::placeholder {
-		color: rgba(226, 229, 240, 0.42);
-	}
-
-	.dada-composer-bar {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		gap: 10px;
-	}
-
-	.dada-composer-left {
-		display: flex;
-		align-items: center;
-		flex-wrap: wrap;
-		gap: 8px;
-		min-width: 0;
-	}
-
-	.dada-model-wrap {
 		position: relative;
-		display: inline-flex;
-		align-items: center;
+		flex: none;
+		padding: 0 var(--gutter) max(1.15em, env(safe-area-inset-bottom));
 	}
-
-	.dada-model-select {
-		height: 30px;
-		padding: 0 26px 0 11px;
-		border-radius: 999px;
-		border: 1px solid rgba(255, 255, 255, 0.1);
-		background: rgba(255, 255, 255, 0.06);
-		color: rgba(255, 255, 255, 0.9);
-		font-size: 0.78rem;
-		font-weight: 550;
-		cursor: pointer;
-		outline: none;
-		transition: background 0.14s, border-color 0.14s;
-	}
-
-	.dada-model-select:hover {
-		background: rgba(255, 255, 255, 0.11);
-		border-color: rgba(255, 255, 255, 0.2);
-	}
-
-	.dada-model-select option {
-		background: #14151a;
-		color: #f4f5f8;
-	}
-
-	.dada-composer-quota {
-		display: inline-flex;
-		align-items: center;
-		gap: 6px;
-		height: 30px;
-		padding: 0 11px;
-		border-radius: 999px;
-		border: 1px solid rgba(255, 255, 255, 0.08);
-		background: rgba(255, 255, 255, 0.035);
-		color: rgba(235, 237, 245, 0.72);
-		font-size: 0.76rem;
-		font-variant-numeric: tabular-nums;
-		cursor: pointer;
-		transition: background 0.14s, color 0.14s;
-	}
-
-	.dada-composer-quota:hover {
-		background: rgba(255, 255, 255, 0.09);
-		color: #fff;
-	}
-
-	.dada-quota-dot {
-		width: 6px;
-		height: 6px;
-		border-radius: 50%;
-		background: #86efac;
-	}
-
-	.dada-quota-dot-key {
-		background: #93c5fd;
-	}
-
-	.dada-send-btn {
+	.dada-jump {
+		position: absolute;
+		bottom: calc(100% + 1.2em);
+		left: 50%;
+		transform: translateX(-50%);
+		z-index: 1;
 		display: grid;
 		place-items: center;
-		width: 34px;
-		height: 34px;
-		flex: none;
+		width: 2.35em;
+		height: 2.35em;
+		background: #1d1e20;
 		border-radius: 50%;
-		border: 0;
-		background: var(--dada-accent-bg);
-		color: var(--dada-accent-fg);
+		border: 1px solid var(--dada-border);
+		box-shadow: 0 2px 12px rgb(0 0 0 / 16%);
+	}
+	.dada-jump:hover { background: #353638; }
+	.dada-composer-card {
+		background: #353638;
+		border: 1px solid rgb(255 255 255 / 6%);
+		border-radius: 1.55em;
+		padding: .82em .54em .5em;
+		box-shadow: 0 6px 24px rgb(0 0 0 / 7%);
+	}
+	.dada-composer-card:focus-within { border-color: rgb(255 255 255 / 15%); }
+	.dada-composer-card .dada-textarea {
+		display: block;
+		width: 100%;
+		min-height: 1.55em;
+		max-height: min(180px, 30dvh);
+		resize: none;
+		background: transparent;
+		border: none;
+		padding: 0 .48em;
+		font-size: var(--body-size);
+		line-height: 1.55;
+		overflow-y: auto;
+		outline: none;
+		caret-color: white;
+	}
+	.dada-textarea::placeholder { color: #acadb1; }
+	.dada-composer-bar {
+		margin-top: 1.05em;
+		display: flex;
+		align-items: center;
+		gap: .7em;
+	}
+	.dada-attach { margin-right: auto; border-radius: 50%; }
+	.dada-model-wrap {
+		position: relative;
+		display: flex;
+		align-items: center;
+		gap: .26em;
+		padding: .45em .5em;
+		font-size: .91em;
+		font-weight: 500;
+		min-width: 0;
+		border-radius: .85em;
+	}
+	.dada-model-wrap:hover { background: rgb(255 255 255 / 6%); }
+	.dada-model-wrap:focus-within { outline: 1px solid #afafaf; }
+	.dada-model-wrap span {
+		overflow: hidden;
+		white-space: nowrap;
+		text-overflow: ellipsis;
+	}
+	.dada-model-wrap :global(svg) { color: #b9b9bb; width: 1em; }
+	.dada-model-select {
+		position: absolute;
+		inset: 0;
+		width: 100%;
+		height: 100%;
+		opacity: 0;
 		cursor: pointer;
-		transition: transform 0.16s, opacity 0.16s;
+		font-size: max(16px, 1em);
+		background: #252629;
+		color: #fff;
 	}
-
-	.dada-send-btn:hover:not(:disabled) {
-		transform: scale(1.06);
+	.dada-send-btn {
+		flex: none;
+		display: grid;
+		place-items: center;
+		width: max(36px, 2.1em);
+		height: max(36px, 2.1em);
+		border-radius: 50%;
+		background: white;
+		color: #161719;
 	}
+	.dada-send-btn svg { width: 60%; height: 60%; }
+	.dada-send-btn:disabled { background: #aaa; color: #333; }
+	.dada-send-btn:enabled:hover { background: #e1e1e1; }
+	.dada-composer-alert { font-size: .86em; text-align: center; color: #ffc4ae; margin-top: .5em; }
 
-	.dada-send-btn:active:not(:disabled) {
-		transform: scale(0.94);
+	@media (hover: none), (max-width: 859px) {
+		.dada-history-actions { display: flex; }
+		.dada-mini-btn { min-width: 2.25em; height: 2.45em; }
 	}
-
-	.dada-send-btn:disabled {
-		opacity: 0.32;
-		cursor: not-allowed;
-	}
-
-	.dada-send-btn svg {
-		width: 17px;
-		height: 17px;
-	}
-
-	.dada-stop-btn {
-		background: rgba(255, 255, 255, 0.92);
-		color: #111;
-	}
-
-	.dada-composer-hint {
-		margin: 7px 0 0;
-		text-align: center;
-		font-size: 0.72rem;
-		color: var(--dada-text-dim);
-		line-height: 1.4;
-	}
-
-	.dada-composer-hint code {
-		font-family: var(--font-jetbrains-mono), ui-monospace, monospace;
-		font-size: 0.7rem;
-		color: rgba(255, 255, 255, 0.66);
-	}
-
-	/* === Mobile Drawer === */
-	.dada-drawer-backdrop {
-		display: none;
-	}
-
 	@media (max-width: 859px) {
+		.dada-shell { --gutter: clamp(15px, 4vw, 30px); }
 		.dada-sidebar {
-			position: fixed;
-			top: 0;
-			left: 0;
-			bottom: 0;
-			z-index: 95;
-			width: 280px !important;
-			max-width: 84vw;
-			transform: translateX(-104%);
-			transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
-			border-right: 1px solid var(--dada-border);
-			background: rgba(14, 15, 20, 0.97);
-			box-shadow: 16px 0 48px rgba(0, 0, 0, 0.6);
-		}
-
-		.dada-sidebar.dada-drawer-open {
-			transform: translateX(0);
-		}
-
-		.dada-sidebar-inner {
-			width: 100%;
-			padding-top: var(--dada-nav-safe);
-		}
-
-		.dada-textarea,
-		.dada-rename-input {
+			position: absolute;
+			inset: 0 auto 0 0;
+			width: min(84vw, 330px);
 			font-size: 16px;
+			z-index: 4;
+			visibility: hidden;
+			transform: translateX(-100%);
 		}
-
+		.dada-sidebar.dada-drawer-open { visibility: visible; transform: none; }
 		.dada-drawer-backdrop {
 			display: block;
-			position: fixed;
+			position: absolute;
 			inset: 0;
-			z-index: 90;
-			background: rgba(0, 0, 0, 0.58);
-			backdrop-filter: blur(4px);
+			z-index: 3;
+			background: rgb(0 0 0 / 52%);
 		}
-
-		.dada-topbar-toggle,
-		.dada-topbar-new {
-			display: grid;
-		}
-
-		.dada-topbar-quota {
-			display: inline-flex;
-		}
-
-		.dada-history-actions {
-			opacity: 1;
-		}
-
-		.dada-empty-stage {
-			padding-inline: 12px;
-		}
-
-		.dada-messages-scroll {
-			padding-inline: 12px;
-		}
-
-		.dada-composer-dock {
-			padding-inline: 10px;
-		}
-
-		.dada-composer-card {
-			border-radius: 22px;
-			padding: 10px 10px 9px 14px;
-		}
+		.dada-topbar { display: flex; padding-inline: .55em; }
+		.dada-icon-btn, .dada-send-btn { width: 40px; height: 40px; }
+		.dada-history-main, .dada-nav-btn { min-height: 44px; }
+		.dada-messages-scroll { padding-block: 1em 1.25em; }
+		.dada-messages-list { gap: 1.75em; }
+		.dada-jump { left: auto; right: var(--gutter); transform: none; bottom: calc(100% + .65em); }
+		.dada-user-bubble { max-width: 85%; padding: .57em 1em; }
+		.dada-composer-dock { padding: 0 10px max(10px, env(safe-area-inset-bottom)); }
+		.dada-composer-card { padding: .77em .4em .38em; }
+		.dada-composer-bar { margin-top: .7em; gap: .25em; }
+		.dada-empty-stage { padding: 1em 10px 10dvh; }
+		.dada-greeting { font-size: 1.48em; }
+		.dada-starters { gap: .6em; max-width: 22em; margin-inline: auto; }
+		.dada-starter-chip { min-width: 9.5em; justify-content: center; }
+		.dada-markdown :global(.dada-table th) { white-space: nowrap; }
+		.dada-markdown :global(.dada-table td) { min-width: 5.5em; }
+	}
+	@media (max-height: 510px) {
+		.dada-sidebar-inner { overflow-y: auto; }
+		.dada-history-list { flex: none; }
+		.dada-history-label { padding-top: .6em; }
+		.dada-empty-stage { padding-block: .6em; }
+		.dada-greeting { font-size: 1.25em; margin-bottom: .45em; }
+		.dada-composer-bar { margin-top: .3em; }
 	}
 
 	@keyframes dada-bounce {
@@ -2494,14 +2141,4 @@ onMount(() => {
 		}
 	}
 
-	@keyframes dada-rise {
-		from {
-			opacity: 0;
-			transform: translateY(10px);
-		}
-		to {
-			opacity: 1;
-			transform: translateY(0);
-		}
-	}
 </style>

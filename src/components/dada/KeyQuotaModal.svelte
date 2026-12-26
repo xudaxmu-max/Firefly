@@ -244,7 +244,9 @@ function handleKeydown(event: KeyboardEvent) {
 		width: min(100%, 440px);
 		border-radius: 22px;
 		padding: 22px;
-		background: linear-gradient(165deg, rgba(30, 31, 38, 0.96), rgba(14, 15, 19, 0.98));
+		background: #252628;
+		max-height: 90dvh;
+		overflow-y: auto;
 		border: 1px solid rgba(255, 255, 255, 0.11);
 		box-shadow: 0 24px 64px rgba(0, 0, 0, 0.58);
 		color: #f4f4f6;
