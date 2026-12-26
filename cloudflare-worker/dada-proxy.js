@@ -60,63 +60,98 @@ const MAX_RATE_BUCKETS = 4096;
 // Isolate 级内存滑动窗口（严禁把分钟级限流写入 KV）
 const rateBuckets = new Map();
 
-// 访问 OpenAI 时经由美西（wnam）Durable Object 中继，避免香港等受限机房出口被 403 拦截
-async function fetchUpstreamJson(targetUrl, apiKey, payloadObj, env) {
-	const bodyJson = JSON.stringify(payloadObj);
-	if (env.OPENAI_RELAY && String(targetUrl).includes("api.openai.com")) {
-		try {
-			const shard = Math.floor(Math.random() * 8);
-			const id = env.OPENAI_RELAY.idFromName(`wnam-openai-v1-${shard}`);
-			const stub = env.OPENAI_RELAY.get(id, { locationHint: "wnam" });
-			return await stub.fetch("https://openai-relay.internal/proxy", {
-				method: "POST",
-				headers: {
-					"Content-Type": "application/json",
-					Authorization: `Bearer ${apiKey}`,
-					"X-Target-Url": targetUrl,
-				},
-				body: bodyJson,
-			});
-		} catch {
-			// 中继不可用时回退直连
-		}
-	}
-	return fetch(targetUrl, {
+// 两个上游独立持有密钥。拒绝动态目标、跨服务转发和 HTTP 重定向。
+const OPENAI_BASE = "https://api.openai.com/v1";
+const XMU_BASE = "https://dada-xmu.87651818.xyz/v1";
+const CHAT_PATH = "/chat/completions";
+const IMAGE_PATH = "/images/generations";
+
+async function postJson(url, key, body) {
+	const response = await fetch(url, {
 		method: "POST",
+		redirect: "manual",
 		headers: {
 			"Content-Type": "application/json",
-			Authorization: `Bearer ${apiKey}`,
+			Authorization: `Bearer ${key}`,
 		},
-		body: bodyJson,
+		body,
+	});
+	if (response.status >= 300 && response.status < 400) {
+		await response.body?.cancel();
+		return new Response(null, { status: 502 });
+	}
+	return response;
+}
+
+async function fetchUpstreamJson(path, payload, env, isXmuRoute = false) {
+	const body = JSON.stringify(payload);
+	if (isXmuRoute) {
+		if (env.XMU_BASE_URL !== XMU_BASE || path !== CHAT_PATH || !env.XMU_API_KEY) {
+			throw new Error("Invalid campus configuration");
+		}
+		return postJson(XMU_BASE + CHAT_PATH, env.XMU_API_KEY, body);
+	}
+	if (env.UPSTREAM_BASE_URL !== OPENAI_BASE || !env.OPENAI_RELAY ||
+		(path !== CHAT_PATH && path !== IMAGE_PATH)) {
+		throw new Error("Invalid OpenAI configuration");
+	}
+	const shard = Math.floor(Math.random() * 8);
+	// 新协议不再接收密钥或目标地址。与仍在处理旧请求的 V1 实例隔离。
+	const id = env.OPENAI_RELAY.idFromName(`openai-v2-${shard}`);
+	const stub = env.OPENAI_RELAY.get(id);
+	// 内部调用只传业务数据。中继异常时不重复提交可能已经计费的请求。
+	return stub.fetch("https://openai-relay.internal" + path, {
+		method: "POST",
+		headers: { "Content-Type": "application/json" },
+		body,
 	});
 }
 
 export class OpenAIRelayDO extends DurableObject {
 	async fetch(request) {
-		const targetUrl = request.headers.get("X-Target-Url");
-		if (!targetUrl) {
-			return new Response(JSON.stringify({ error: "Missing X-Target-Url" }), {
-				status: 400,
-				headers: { "Content-Type": "application/json" },
-			});
+		const { pathname, origin, search } = new URL(request.url);
+		if (request.method !== "POST" || origin !== "https://openai-relay.internal" ||
+			search || (pathname !== CHAT_PATH && pathname !== IMAGE_PATH)) {
+			return new Response(null, { status: 400 });
 		}
-		const auth = request.headers.get("Authorization") || "";
-		const bodyText = await request.text();
-		const upstreamRes = await fetch(targetUrl, {
-			method: request.method,
-			headers: { "Content-Type": "application/json", Authorization: auth },
-			body: bodyText || undefined,
-		});
-		const respHeaders = new Headers();
-		const ct = upstreamRes.headers.get("Content-Type");
-		if (ct) respHeaders.set("Content-Type", ct);
-		const ray = upstreamRes.headers.get("cf-ray");
-		if (ray) respHeaders.set("X-Upstream-Cf-Ray", ray);
-		return new Response(upstreamRes.body, {
-			status: upstreamRes.status,
-			headers: respHeaders,
-		});
+		if (!this.env.UPSTREAM_API_KEY || this.env.UPSTREAM_BASE_URL !== OPENAI_BASE) {
+			return new Response(null, { status: 503 });
+		}
+		const upstream = await postJson(OPENAI_BASE + pathname,
+			this.env.UPSTREAM_API_KEY, await request.text());
+		const headers = new Headers();
+		const ct = upstream.headers.get("Content-Type");
+		if (ct) headers.set("Content-Type", ct);
+		const ray = upstream.headers.get("cf-ray");
+		if (ray) headers.set("X-Upstream-Cf-Ray", ray);
+		return new Response(upstream.body, { status: upstream.status, headers });
 	}
+}
+
+// 只向客户端提供可识别的错误类型，不回显上游原文、URL、口令或异常栈。
+function safeFailure(status, raw) {
+	const code = raw?.code ?? raw?.type;
+	const message = typeof raw === "string" ? raw : raw?.message;
+	if (code === "unsupported_country_region_territory" ||
+		/country,\s*region,?\s*or territory not supported/i.test(message ?? "")) {
+		return { code: "unsupported_region", message: "模型服务暂不支持当前地区，无法完成请求。" };
+	}
+	if (code === "content_policy_violation") {
+		return { code, message: "模型未接受这次请求，请调整描述。" };
+	}
+	if (status === 401) return { code: "upstream_auth", message: "上游服务鉴权失败，请联系站长。" };
+	if (status === 429) return { code: "upstream_limit", message: "上游额度不足或请求过多，请稍后再试。" };
+	return { code: "upstream_error", message: `上游服务返回异常（HTTP ${status}）。` };
+}
+
+async function readFailure(response) {
+	let error;
+	try {
+		error = (await response.json())?.error;
+	} catch {
+		// 非 JSON 错误页不对外透传。
+	}
+	return safeFailure(response.status, error);
 }
 
 function roundCny(val) {
@@ -304,27 +339,6 @@ function calculateCostCny(promptTokens, completionTokens, model, env) {
 		(Math.max(0, promptTokens) / 1_000_000) * price.input +
 		(Math.max(0, completionTokens) / 1_000_000) * price.output;
 	return roundCny(cost);
-}
-
-function normalizeUpstreamCompletionsUrl(baseUrl) {
-	const clean = String(baseUrl || "https://api.openai.com/v1")
-		.trim()
-		.replace(/\/+$/, "");
-	if (clean.endsWith("/chat/completions")) return clean;
-	if (clean.endsWith("/v1")) return `${clean}/chat/completions`;
-	return `${clean}/v1/chat/completions`;
-}
-
-function normalizeUpstreamImagesUrl(baseUrl) {
-	const clean = String(baseUrl || "https://api.openai.com/v1")
-		.trim()
-		.replace(/\/+$/, "");
-	if (clean.endsWith("/images/generations")) return clean;
-	if (clean.endsWith("/chat/completions")) {
-		return clean.replace(/\/chat\/completions$/, "/images/generations");
-	}
-	if (clean.endsWith("/v1")) return `${clean}/images/generations`;
-	return `${clean}/v1/images/generations`;
 }
 
 function normalizeAccessKey(raw) {
@@ -563,19 +577,12 @@ async function handleChat(request, env, ctx, corsHeaders) {
 			.map((s) => s.trim())
 			.filter(Boolean),
 	);
-	const isXmuRoute = xmuModelSet.has(requestedModel) && Boolean(env.XMU_BASE_URL);
-	const activeBaseUrl = isXmuRoute ? env.XMU_BASE_URL : env.UPSTREAM_BASE_URL;
-	const activeApiKey = isXmuRoute ? env.XMU_API_KEY : env.UPSTREAM_API_KEY;
-	if (!activeApiKey) {
-		return jsonResponse(
-			{
-				error: isXmuRoute
-					? "后端尚未配置 XMU_API_KEY。"
-					: "后端尚未配置 UPSTREAM_API_KEY。",
-			},
-			500,
-			corsHeaders,
-		);
+	const isXmuRoute = xmuModelSet.has(requestedModel);
+	const configured = isXmuRoute
+		? env.XMU_API_KEY && env.XMU_BASE_URL === XMU_BASE && !/^gpt-/i.test(requestedModel)
+		: env.UPSTREAM_API_KEY && env.UPSTREAM_BASE_URL === OPENAI_BASE && env.OPENAI_RELAY;
+	if (!configured) {
+		return jsonResponse({ error: "模型服务配置异常，请联系站长。" }, 503, corsHeaders);
 	}
 
 	const maxMessages = parseIntEnv(env.MAX_MESSAGES, 20, 1, 100);
@@ -693,7 +700,6 @@ async function handleChat(request, env, ctx, corsHeaders) {
 				corsHeaders,
 			);
 		}
-		const imagesUrl = normalizeUpstreamImagesUrl(env.UPSTREAM_BASE_URL);
 		const encoder = new TextEncoder();
 		const sseHeaders = {
 			"Content-Type": "text/event-stream; charset=utf-8",
@@ -729,8 +735,7 @@ async function handleChat(request, env, ctx, corsHeaders) {
 					let imgRes;
 					try {
 						imgRes = await fetchUpstreamJson(
-							imagesUrl,
-							activeApiKey,
+							IMAGE_PATH,
 							{
 								model: requestedModel,
 								prompt: imagePrompt,
@@ -747,24 +752,15 @@ async function handleChat(request, env, ctx, corsHeaders) {
 					}
 
 					if (!imgRes.ok) {
-						let errMsg = `HTTP ${imgRes.status}`;
-						try {
-							const ej = await imgRes.json();
-							if (typeof ej?.error?.message === "string") {
-								errMsg = ej.error.message;
-							}
-						} catch {
-							// keep default
-						}
-						send({ error: { message: `生图失败：${errMsg}` } });
+						send({ error: { ...await readFailure(imgRes), status: imgRes.status } });
 						controller.close();
 						return;
 					}
 
 					const imgJson = await imgRes.json();
 					const b64 = imgJson?.data?.[0]?.b64_json;
-					const fmt = imgJson?.output_format || "webp";
-					if (!b64) {
+					if (typeof b64 !== "string" || !b64.startsWith("UklGR") ||
+						(imgJson.output_format && imgJson.output_format !== "webp")) {
 						send({ error: { message: "生图失败：上游未返回图片数据。" } });
 						controller.close();
 						return;
@@ -795,7 +791,7 @@ async function handleChat(request, env, ctx, corsHeaders) {
 					}
 
 					send({
-						images: [`data:image/${fmt};base64,${b64}`],
+						images: [`data:image/webp;base64,${b64}`],
 						choices: [
 							{
 								delta: {
@@ -806,12 +802,8 @@ async function handleChat(request, env, ctx, corsHeaders) {
 					});
 					controller.enqueue(encoder.encode("data: [DONE]\n\n"));
 					controller.close();
-				} catch (err) {
-					send({
-						error: {
-							message: `生图请求异常：${err instanceof Error ? err.message : "网络错误"}`,
-						},
-					});
+				} catch {
+					send({ error: { code: "image_unavailable", message: "生图请求失败，请稍后重试。" } });
 					controller.close();
 				}
 			},
@@ -820,11 +812,7 @@ async function handleChat(request, env, ctx, corsHeaders) {
 		return new Response(imgStream, { status: 200, headers: sseHeaders });
 	}
 
-	const upstreamUrl = normalizeUpstreamCompletionsUrl(activeBaseUrl);
-	const useMaxCompletionTokens =
-		!isXmuRoute &&
-		(upstreamUrl.includes("api.openai.com") ||
-			/^(gpt-5|gpt-6|o1|o3|o4)/i.test(requestedModel));
+	const useMaxCompletionTokens = !isXmuRoute;
 	const basePayload = {
 		model: requestedModel,
 		messages: upstreamMessages,
@@ -846,7 +834,7 @@ async function handleChat(request, env, ctx, corsHeaders) {
 		const payload = includeUsage
 			? { ...payloadOverride, stream_options: { include_usage: true } }
 			: payloadOverride;
-		return fetchUpstreamJson(upstreamUrl, activeApiKey, payload, env);
+		return fetchUpstreamJson(CHAT_PATH, payload, env, isXmuRoute);
 	};
 
 	let upstreamRes;
@@ -900,20 +888,12 @@ async function handleChat(request, env, ctx, corsHeaders) {
 				corsHeaders,
 			);
 		}
-		let errText = `上游服务返回异常（HTTP ${upstreamRes.status}）`;
-		try {
-			const errJson = await upstreamRes.json();
-			const rawMsg =
-				typeof errJson?.error === "string"
-					? errJson.error
-					: typeof errJson?.error?.message === "string"
-						? errJson.error.message
-						: "";
-			if (rawMsg) errText = `上游服务错误：${rawMsg}`;
-		} catch {
-			// keep default
-		}
-		return jsonResponse({ error: errText }, upstreamRes.status >= 400 ? upstreamRes.status : 502, corsHeaders);
+		const { code, message } = await readFailure(upstreamRes);
+		return jsonResponse(
+			{ error: message, code },
+			upstreamRes.status >= 400 ? upstreamRes.status : 502,
+			corsHeaders,
+		);
 	}
 
 	// === SSE 透传 + 精准 usage 统计 + 断流防逃单 ===
@@ -924,13 +904,28 @@ async function handleChat(request, env, ctx, corsHeaders) {
 	let usageCompletionTokens = null;
 	let settlePromise = null;
 
-	const parseSseLine = (rawLine) => {
+	const encoder = new TextEncoder();
+	let streamFailed = false;
+	let seenDone = false;
+	const parseSseLine = (rawLine, controller) => {
+		if (streamFailed || seenDone) return;
 		const line = rawLine.trim();
 		if (!line.startsWith("data:")) return;
 		const dataStr = line.slice(5).trim();
-		if (!dataStr || dataStr === "[DONE]") return;
+		if (!dataStr) return;
+		if (dataStr === "[DONE]") {
+			seenDone = true;
+			return;
+		}
 		try {
 			const parsed = JSON.parse(dataStr);
+			if (parsed.error) {
+				const error = safeFailure(Number(parsed.error?.status) || 502, parsed.error);
+				controller.enqueue(encoder.encode(`data: ${JSON.stringify({ error })}\n\n`));
+				streamFailed = true;
+				return;
+			}
+			if (!Array.isArray(parsed.choices) && !parsed.usage) return;
 			if (parsed?.usage && typeof parsed.usage === "object") {
 				if (typeof parsed.usage.prompt_tokens === "number") {
 					usagePromptTokens = parsed.usage.prompt_tokens;
@@ -946,13 +941,16 @@ async function handleChat(request, env, ctx, corsHeaders) {
 					outputChars += delta.reasoning_content.length;
 				}
 			}
+			controller.enqueue(encoder.encode(`data: ${dataStr}\n\n`));
+			return true;
 		} catch {
-			// ignore partial / non-JSON frame
+			// 非 JSON 数据不直接发送给访客。
 		}
 	};
 
 	const settleBilling = () => {
 		if (settlePromise) return settlePromise;
+		if (streamFailed && !outputChars && !usageCompletionTokens) return Promise.resolve();
 
 		if (billingMode === "free") {
 			if (outputChars > 0 || (usageCompletionTokens ?? 0) > 0) {
@@ -991,30 +989,31 @@ async function handleChat(request, env, ctx, corsHeaders) {
 	const stream = new ReadableStream({
 		async pull(controller) {
 			try {
-				const { done, value } = await reader.read();
-				if (done) {
-					sseBuffer += decoder.decode();
-					if (sseBuffer.trim()) {
-						for (const line of sseBuffer.split(/\r?\n/)) {
-							parseSseLine(line);
-						}
-					}
-					await settleBilling();
-					controller.close();
-					return;
-				}
-				if (value) {
-					sseBuffer += decoder.decode(value, { stream: true });
+				// HTTP 分块可能截断一行甚至单个汉字，读到完整事件再结束本轮 pull。
+				while (!seenDone && !streamFailed) {
+					const { done, value } = await reader.read();
+					sseBuffer += decoder.decode(value, { stream: !done });
 					const lines = sseBuffer.split(/\r?\n/);
-					sseBuffer = lines.pop() ?? "";
+					sseBuffer = done ? "" : (lines.pop() ?? "");
+					let emitted = false;
 					for (const line of lines) {
-						parseSseLine(line);
+						if (parseSseLine(line, controller)) emitted = true;
 					}
-					controller.enqueue(value);
+					if (done) break;
+					if (seenDone || streamFailed) void reader.cancel().catch(() => {});
+					else if (emitted) return;
 				}
-			} catch (err) {
+				if (!seenDone && !streamFailed) {
+					streamFailed = true;
+					controller.enqueue(encoder.encode('data: {"error":{"message":"回复中断，请稍后重试。"}}\n\n'));
+				}
 				await settleBilling();
-				controller.error(err);
+				if (seenDone) controller.enqueue(encoder.encode("data: [DONE]\n\n"));
+				controller.close();
+			} catch {
+				streamFailed = true;
+				await settleBilling();
+				controller.error(new Error("Upstream stream interrupted"));
 			}
 		},
 		async cancel(reason) {
@@ -1263,6 +1262,8 @@ export default {
 		const origin = request.headers.get("Origin") || "";
 		const originAllowed = isOriginAllowed(origin, env);
 		const corsHeaders = buildCorsHeaders(origin, originAllowed);
+		const version = env.CF_VERSION_METADATA?.id?.slice(0, 8);
+		if (version) corsHeaders["X-Dada-Version"] = version;
 
 		// 处理 CORS 预检请求
 		if (request.method === "OPTIONS") {
@@ -1275,7 +1276,7 @@ export default {
 		// 健康检查
 		if (url.pathname === "/" || url.pathname === "/api/health") {
 			return jsonResponse(
-				{ ok: true, service: "dada-proxy" },
+				{ ok: true, service: "dada-proxy", version },
 				200,
 				corsHeaders,
 			);

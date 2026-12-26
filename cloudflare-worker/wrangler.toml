@@ -6,12 +6,15 @@ routes = [
   { pattern = "dada-api.87651818.xyz", custom_domain = true }
 ]
 
+[version_metadata]
+binding = "CF_VERSION_METADATA"
+
 # 在 Cloudflare 创建 KV 命名空间（名称建议：DADA_KV）后，将下方 id 替换为真实的 Namespace ID
 [[kv_namespaces]]
 binding = "DADA_KV"
 id = "ebf24da5a3424a38a0cad8040b8895ac"
 
-# 美西出口中继：避免大陆访客落到香港等机房时，OpenAI 因出口地区受限返回 403
+# 内部服务只处理固定的对话和生图请求，密钥由 Cloudflare Secret 提供。
 [durable_objects]
 bindings = [
   { name = "OPENAI_RELAY", class_name = "OpenAIRelayDO" }
@@ -53,4 +56,5 @@ SYSTEM_PROMPT = "你是「哒哒」，一个简洁、友好、聪明的 AI 助�
 
 # 注意：敏感密钥请勿明文写在这里！请使用 wrangler secret put 或 Cloudflare 后台 Secret 添加：
 # - UPSTREAM_API_KEY
+# - XMU_API_KEY
 # - ADMIN_SECRET
