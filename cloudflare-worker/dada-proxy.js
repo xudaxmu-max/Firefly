@@ -790,6 +790,27 @@ async function handleChat(request, env, ctx, corsHeaders) {
 		);
 	}
 
+	// Only the latest campus DeepSeek turn can carry an additional workbook.
+	// Ordinary prompts, history, paid routes and image limits stay unchanged.
+	const sheets = body.messages.at(-1)?.workbooks;
+	if (sheets !== undefined) {
+		const last = trimmedMessages.at(-1);
+		if (!isCampusDeepSeek || last.role !== "user" || body.messages.at(-1).role !== "user" ||
+			last.content !== body.messages.at(-1).content ||
+			!Array.isArray(sheets) || !sheets.length || sheets.length + pictureCount > 4 ||
+			sheets.some((item) => typeof item?.name !== "string" || item.name.length > 120 ||
+				!/[.]xlsx?$/i.test(item.name) || typeof item.text !== "string" ||
+				!item.text.startsWith("【工作表 "))) {
+			return jsonResponse({ error: "工作簿格式不正确，请重新添加附件。" }, 400, corsHeaders);
+		}
+		if (sheets.reduce((n, item) => n + item.text.length, 0) > 96000) {
+			return jsonResponse({ error: "Excel 内容合计超过 96000 字符，请选择部分行发送。" }, 400, corsHeaders);
+		}
+		for (const { name, text } of sheets) {
+			last.content += `\n\n【附件 ${JSON.stringify(name)}】\n${text}\n【附件结束】`;
+		}
+	}
+
 	let systemPrompt = String(
 		env.SYSTEM_PROMPT || DEFAULT_SYSTEM_PROMPT,
 	).trim();
@@ -1234,6 +1255,24 @@ async function handleChat(request, env, ctx, corsHeaders) {
 		const encoder = new TextEncoder();
 		let streamFailed = false;
 		let seenDone = false;
+		let finishedChoice = false;
+		let hasAnswer = false;
+		// Campus sends thousands of tiny deltas with repeated metadata. Account
+		// for every upstream event below, but batch only what the UI needs.
+		let answer = "";
+		let reasoning = "";
+		let lastFrame = 0;
+		const flushCampus = (controller, finish_reason) => {
+			if (!answer && !reasoning && !finish_reason) return false;
+			const delta = {};
+			if (answer) delta.content = answer;
+			if (reasoning) delta.reasoning_content = reasoning;
+			const event = { choices: [{ delta, finish_reason }] };
+			controller.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n\n`));
+			answer = reasoning = "";
+			lastFrame = Date.now();
+			return true;
+		};
 		const parseSseLine = (rawLine, controller) => {
 			if (streamFailed || seenDone) return;
 			const line = rawLine.trim();
@@ -1246,12 +1285,14 @@ async function handleChat(request, env, ctx, corsHeaders) {
 			const dataStr = line.slice(5).trim();
 			if (!dataStr) return;
 			if (dataStr === "[DONE]") {
+				flushCampus(controller);
 				seenDone = true;
 				return;
 			}
 			try {
 				const parsed = JSON.parse(dataStr);
 				if (parsed.error) {
+					flushCampus(controller);
 					const error = safeFailure(
 						Number(parsed.error?.status) || 502,
 						parsed.error,
@@ -1272,13 +1313,24 @@ async function handleChat(request, env, ctx, corsHeaders) {
 						usageCompletionTokens = parsed.usage.completion_tokens;
 					}
 				}
-				const delta = parsed?.choices?.[0]?.delta;
+				const choice = parsed?.choices?.[0];
+				const delta = choice?.delta;
+				if (choice?.finish_reason === "stop" || choice?.finish_reason === "length")
+					finishedChoice = true;
+				if (typeof delta?.content === "string" && delta.content.trim()) hasAnswer = true;
 				if (delta) {
 					if (typeof delta.content === "string")
 						outputChars += delta.content.length;
 					if (typeof delta.reasoning_content === "string") {
 						outputChars += delta.reasoning_content.length;
 					}
+				}
+				if (isCampusDeepSeek) {
+					if (typeof delta?.content === "string") answer += delta.content;
+					if (typeof delta?.reasoning_content === "string") reasoning += delta.reasoning_content;
+					if (choice?.finish_reason || Date.now() - lastFrame >= 40 || answer.length + reasoning.length >= 2048)
+						return flushCampus(controller, choice?.finish_reason);
+					return false;
 				}
 				controller.enqueue(encoder.encode(`data: ${dataStr}\n\n`));
 				return true;
@@ -1334,7 +1386,18 @@ async function handleChat(request, env, ctx, corsHeaders) {
 		};
 
 		const reader = upstreamRes.body.getReader();
+		let heartbeat;
+		let lastWrite = Date.now();
 		const stream = new ReadableStream({
+			start(controller) {
+				// Keep the browser connection active even if the campus relay goes quiet.
+				heartbeat = setInterval(() => {
+					if (Date.now() - lastWrite >= 10000 && controller.desiredSize > 0) {
+						controller.enqueue(encoder.encode(": keepalive\n\n"));
+						lastWrite = Date.now();
+					}
+				}, 10000);
+			},
 			async pull(controller) {
 				try {
 					// HTTP 分块可能截断一行甚至单个汉字，读到完整事件再结束本轮 pull。
@@ -1347,7 +1410,13 @@ async function handleChat(request, env, ctx, corsHeaders) {
 						for (const line of lines) {
 							if (parseSseLine(line, controller)) emitted = true;
 						}
-						if (done) break;
+						if (emitted) lastWrite = Date.now();
+						if (done) {
+							flushCampus(controller);
+							// Some compatible servers close directly after finish_reason.
+							if (!streamFailed && finishedChoice && hasAnswer) seenDone = true;
+							break;
+						}
 						if (seenDone || streamFailed) void reader.cancel().catch(() => {});
 						else if (emitted) return;
 					}
@@ -1365,10 +1434,19 @@ async function handleChat(request, env, ctx, corsHeaders) {
 				} catch {
 					streamFailed = true;
 					await settleBilling();
-					controller.error(new Error("Upstream stream interrupted"));
+					if (controller.desiredSize !== null && controller.desiredSize > 0) {
+						flushCampus(controller);
+						controller.enqueue(encoder.encode('data: {"error":{"message":"回复中断，请稍后重试。"}}\n\n'));
+						controller.close();
+					} else {
+						controller.error(new Error("Upstream stream interrupted"));
+					}
+				} finally {
+					if (seenDone || streamFailed) clearInterval(heartbeat);
 				}
 			},
 			async cancel(reason) {
+				clearInterval(heartbeat);
 				// 客户端点击「停止生成」或关闭标签页时仍结算已消耗额度
 				void settleBilling();
 				try {

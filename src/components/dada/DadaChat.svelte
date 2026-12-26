@@ -36,6 +36,7 @@ import type {
 	DadaSession,
 	ReasoningEffort,
 } from "./types";
+import { splitWorkbook } from "./workbook";
 
 let sessions = $state<DadaSession[]>([]);
 let activeSessionId = $state("");
@@ -394,17 +395,67 @@ let reading = $state(false);
 let batch = 0;
 let fileDialog: HTMLDialogElement;
 let previewText = $state<Attachment | null>(null);
-const fileWarning = $derived(
-	attachments.some((f) => f.image) &&
-		(isImageModelSelected ||
-			(!selectedModel.startsWith("gpt-") &&
-				selectedModel !== "deepseek-v4.1-flash"))
-		? "查看图片请切换到 DeepSeek 或 GPT 对话模型。"
-		: "",
+let pages = $state.raw<string[]>([]);
+let page = $state(0);
+let previewIndex = -1;
+// Retain the full workbook only while editing this particular chip.
+let draftBooks = new WeakMap<Attachment, string>();
+const campus = $derived(selectedModel === "deepseek-v4.1-flash");
+const workbookLimit = $derived(
+	campus ? 96000 : isImageModelSelected ? 3200 : 15000,
 );
+function attachmentWarning(files: Attachment[]) {
+	if (
+		files.some((f) => f.image) &&
+		(isImageModelSelected || (!selectedModel.startsWith("gpt-") && !campus))
+	)
+		return "查看图片请切换到 DeepSeek 或 GPT 对话模型。";
+	const books = files.filter((f) => f.workbook);
+	const large = books.find((f) => (f.text?.length ?? 0) > workbookLimit);
+	if (large)
+		return `${large.name} 共 ${large.text?.length} 字符，单次最多 ${workbookLimit}。点击附件选择要发送的部分。`;
+	if (books.reduce((n, f) => n + (f.text?.length ?? 0), 0) > workbookLimit)
+		return `多份表格合计超过 ${workbookLimit} 字符，请分开发送。`;
+	return "";
+}
+const fileWarning = $derived(attachmentWarning(attachments));
+
+function openFile(file: Attachment, i: number, editing: boolean) {
+	if (file.image) {
+		previewImage = file.image;
+		return;
+	}
+	pages = [];
+	page = 0;
+	previewIndex = i;
+	if (editing && file.workbook && file.text) {
+		try {
+			const original = draftBooks.get(file) ?? file.text;
+			pages = splitWorkbook(original, workbookLimit);
+			page = Math.max(0, pages.indexOf(file.text));
+		} catch (err) {
+			fileError = err instanceof Error ? err.message : "无法拆分表格。";
+			return;
+		}
+	}
+	previewText = file;
+	fileDialog.showModal();
+}
+
+function usePage() {
+	const file = attachments[previewIndex];
+	if (file?.text && file === previewText && pages[page]) {
+		const original = draftBooks.get(file) ?? file.text;
+		attachments[previewIndex] = { ...file, text: pages[page] };
+		draftBooks.set(attachments[previewIndex], original);
+		fileError = "";
+	}
+	fileDialog.close();
+}
 
 function clearFiles() {
 	batch++;
+	draftBooks = new WeakMap();
 	attachments = [];
 	reading = false;
 	fileError = "";
@@ -426,8 +477,8 @@ async function addFiles(files: File[]) {
 			if (turn !== batch) return;
 			if (
 				attachments.reduce(
-					(sum, f) => sum + (f.text?.length || 0),
-					item.text?.length || 0,
+					(sum, f) => sum + (f.workbook ? 0 : f.text?.length || 0),
+					item.workbook ? 0 : item.text?.length || 0,
 				) > 15000
 			)
 				throw Error("附件文字合计不能超过 15000 字");
@@ -454,16 +505,51 @@ function handleFileDrop(event: DragEvent) {
 		void addFiles(Array.from(event.dataTransfer.files));
 }
 
+const resumeWords =
+	/^(?:请)?(?:继续(?:生成|回答|写)?|重试|重新生成|接着写)[！!。.]?$/;
+function interruptedTurn(text: string) {
+	if (attachments.length || !resumeWords.test(text)) return;
+	for (let i = activeMessages.length - 1; i > 0; i -= 2) {
+		const reply = activeMessages[i];
+		const original = activeMessages[i - 1];
+		if (
+			reply.role !== "assistant" ||
+			reply.model !== selectedModel ||
+			!(reply.error || reply.truncated) ||
+			original.role !== "user"
+		)
+			return;
+		if (
+			original.attachments?.length ||
+			!resumeWords.test(original.content.trim())
+		)
+			return original;
+	}
+}
+
 async function sendPrompt(overrideText?: string) {
-	const files = attachments;
+	const draft = attachments;
 	const text =
 		(overrideText ?? inputText).trim() ||
-		(files.length ? "请分析这些附件。" : "");
+		(draft.length ? "请分析这些附件。" : "");
 	if (!text || isGenerating || reading || fileWarning) return;
+	const recovery = interruptedTurn(text);
+	const files = recovery?.attachments ?? draft;
+	if (recovery && attachmentWarning(files)) {
+		fileError = "原附件超出当前模型的限制，请重新选择附件。";
+		return;
+	}
+	const workbooks = campus
+		? files.flatMap((f) =>
+				f.workbook && f.text ? [{ name: f.name, text: f.text }] : [],
+			)
+		: [];
+	const prior = activeMessages.at(-1)?.content.trim();
+	const continuing = recovery && prior && /继续|接着/.test(text);
 	const payloadText = [
-		text,
+		recovery ? recovery.content : text,
 		...files
-			.filter((f) => f.text)
+			.filter((f) => f.text && !(campus && f.workbook))
 			.map(
 				(f) =>
 					"【附件 " +
@@ -502,7 +588,7 @@ async function sendPrompt(overrideText?: string) {
 		id: createId("u"),
 		role: "user",
 		content: text,
-		attachments: files.length ? files : undefined,
+		attachments: draft.length ? draft : undefined,
 		createdAt: now,
 	};
 	const assistantMsgId = createId("a");
@@ -539,24 +625,32 @@ async function sendPrompt(overrideText?: string) {
 	await tick();
 	scrollToBottom(true);
 
-	const historyPayload =
-		sessions
-			.find((s) => s.id === targetSessionId)
-			?.messages.filter(
-				(m) =>
-					m.id !== assistantMsgId &&
-					!m.localFile &&
-					!m.error &&
-					m.content.trim().length > 0,
-			)
-			.map((m) => ({
-				role: m.role,
-				content: m.id === userMsg.id ? payloadText : m.content,
-				pictures: m.id === userMsg.id && pictures.length ? pictures : undefined,
-			}))
-			.slice(-20) ?? [];
-	// Include file contents only in the message where the user attached them.
-	if (files.length) {
+	const messages = currentSession.messages;
+	const historyPayload = messages
+		.slice(
+			0,
+			recovery
+				? messages.findIndex((m) => m.id === recovery.id)
+				: messages.length,
+		)
+		.filter((m) => !m.localFile && !m.error && m.content.trim().length > 0)
+		.map(({ role, content }) => ({ role, content }))
+		.slice(-19);
+	// Rebuild a failed turn from the original input. Never send hidden reasoning
+	// or copy previous attachments into an unrelated follow-up.
+	const room = (isImageModelSelected ? 4000 : 16000) - payloadText.length - 50;
+	const suffix =
+		continuing && prior && room > 0
+			? `\n\n上次回答中断，请从以下末尾接着写，不要重复：\n${prior.slice(-Math.min(room, 6000))}`
+			: "";
+	const lastInput = {
+		role: userMsg.role,
+		content: payloadText + suffix,
+		pictures: pictures.length ? pictures : undefined,
+		workbooks: workbooks.length ? workbooks : undefined,
+	};
+	historyPayload.push(lastInput);
+	if (files.length || recovery) {
 		let size = historyPayload.reduce((n, m) => n + m.content.length, 0);
 		while (size > 16000 && historyPayload.length > 1)
 			size -= historyPayload.shift()?.content.length ?? 0;
@@ -586,7 +680,8 @@ async function sendPrompt(overrideText?: string) {
 	};
 
 	try {
-		const finish = await streamChat({
+		const canRetry = campus && accessKey && balance?.unlimitedDeepSeek;
+		const request: Parameters<typeof streamChat>[0] = {
 			messages: historyPayload,
 			reasoningEffort: effort,
 			model: selectedModel,
@@ -608,6 +703,23 @@ async function sendPrompt(overrideText?: string) {
 				patchAssistant({ images: accImages });
 				scrollToBottom();
 			},
+		};
+		const finish = await streamChat(request).catch((error) => {
+			if (
+				!canRetry ||
+				controller.signal.aborted ||
+				accContent.trim() ||
+				accImages.length ||
+				!(
+					error instanceof Error &&
+					(error instanceof TypeError ||
+						/连接中断|回复中断/.test(error.message))
+				)
+			)
+				throw error;
+			accReasoning = "";
+			patchAssistant({ reasoning: "连接中断，正在带原问题重新请求…" });
+			return streamChat(request);
 		});
 		patchAssistant({
 			streaming: false,
@@ -1125,13 +1237,16 @@ function sentTime(at: number) {
 										</div>
 									{/if}
 
-									{#if msg.error}
-										<div class="dada-msg-error">{msg.error}</div>
-									{:else if msg.truncated}
+									{#if msg.error || msg.truncated}
 										<div class="dada-msg-error">
-											{msg.content.trim()
-												? "已达到模型的长度上限，回答还没写完。可以发送“继续”接着写。"
-												: "模型在给出正文前已达到长度上限。可以要求先给结论，或把问题拆开问。"}
+											<span>{msg.error || (msg.content.trim()
+												? "已达到模型的长度上限，回答还没写完。"
+												: "模型在给出正文前已达到长度上限。可以要求先给结论，或把问题拆开问。")}</span>
+											{#if msg.id===activeMessages.at(-1)?.id && !isGenerating && !reading && interruptedTurn("重试")}
+												<button type="button" onclick={()=>void sendPrompt(msg.content.trim()?"继续":"重试")}>
+													{msg.content.trim()?"继续回答":"重新生成"}{interruptedTurn("重试")?.attachments?.length?"（带原附件）":""}
+												</button>
+											{/if}
 										</div>
 									{/if}
 
@@ -1176,9 +1291,19 @@ function sentTime(at: number) {
 		onClearKey={handleClearKey}
 	/>
 
-	<dialog bind:this={fileDialog} class="file-review" aria-labelledby="file-title" onclose={()=>{previewText=null}}>
+	<dialog bind:this={fileDialog} class="file-review" aria-labelledby="file-title" onclose={()=>{previewText=null;pages=[]}}>
   <form method="dialog"><strong id="file-title">{previewText?.name}</strong><button type="submit">关闭</button></form>
-  <pre>{previewText?.text}</pre>
+  {#if pages.length>1 || (pages.length===1 && previewText?.text!==pages[0])}
+   <div class="sheet-actions">
+    <select aria-label="选择表格范围" bind:value={page}>
+     {#each pages as part,n}
+      <option value={n}>{pages.length===1?"完整表格":`第 ${n+1} / ${pages.length} 部分`} · {part.length} 字符</option>
+     {/each}
+    </select>
+    <button type="button" onclick={usePage}>{pages.length===1?"使用完整表格":"使用这部分"}</button>
+   </div>
+  {/if}
+  {#key page}<pre class:sheet={previewText?.workbook}>{pages[page]??previewText?.text}</pre>{/key}
  </dialog>
  <dialog class="dada-copy-dialog" bind:this={copyDialog} aria-labelledby="dada-copy-title" onclose={() => { copyArea.value = ""; }}>
 		<form method="dialog">
@@ -1240,15 +1365,12 @@ function sentTime(at: number) {
  <div class="attachment-list" class:sent={!editing}>
  {#each list as file,i}
   <div class="attachment-chip" class:photo={!!file.image}>
-   <button class="attachment-open" type="button" title={file.name} aria-label={"预览 "+file.name} onclick={()=>{
-     if(file.image){previewImage=file.image;}
-     else{previewText=file;fileDialog.showModal();}
-   }}>
+   <button class="attachment-open" type="button" title={file.name} aria-label={"预览 "+file.name} onclick={()=>openFile(file,i,editing)}>
     {#if file.image}
      <img alt={file.name} src={file.image} />
     {:else}
      {@render icon("file")}
-     <span><strong>{file.name}</strong><small>{file.text?.length} 字</small></span>
+     <span><strong>{file.name}</strong><small>{file.workbook && file.text?.endsWith("保留各表首行】")?"部分数据 · ":""}{file.text?.length} 字</small></span>
     {/if}
    </button>
    {#if editing}
@@ -1636,6 +1758,11 @@ function sentTime(at: number) {
 	}
 
 	.dada-msg-error {
+		display:flex;
+		align-items:center;
+		justify-content:space-between;
+		flex-wrap:wrap;
+		gap:8px;
 		padding: 10px 13px;
 		border-radius: 12px;
 		background: rgba(248, 113, 113, 0.12);
@@ -1645,6 +1772,15 @@ function sentTime(at: number) {
 		line-height: 1.5;
 	}
 
+	.dada-msg-error button, .file-review .sheet-actions button {
+		border-radius: 999px;
+		padding: 7px 13px;
+		font-weight:600;
+		color: #18181b;
+		background: #f4f4f5;
+		cursor: pointer;
+	}
+	.dada-msg-error button:hover, .file-review .sheet-actions button:hover {background:#d4d4d8;}
 	.dada-msg-actions {
 		display: flex;
 		align-items: center;
@@ -2228,6 +2364,9 @@ function sentTime(at: number) {
  .attachment-remove:hover {background:#08090b;}
  .attachment-open:focus-visible {outline-offset:-3px;}
  .file-review strong {overflow-wrap:anywhere;}
+ .sheet-actions {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-top:12px;}
+ .sheet-actions select {color-scheme:dark;background:#2c2d31;color:#f4f4f5;border:1px solid #52525b;padding:7px 12px;border-radius:12px;max-width:100%;}
+ .file-review pre.sheet {font-family:monospace;white-space:pre;tab-size:12;}
  .file-review button {flex:none;}
  .file-review pre {max-height:56dvh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;font-size:.94rem;line-height:1.7;margin-top:12px;}
  .dada-composer-alert {overflow-wrap:anywhere;}

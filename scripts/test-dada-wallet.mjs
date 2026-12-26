@@ -164,6 +164,35 @@ assert.equal((await bal()).used_usd, 0.01048);
 await chat("gpt-image-2.6-sunburst");
 assert.equal((await bal()).used_usd, 0.04068);
 const deepseek = "deepseek-v4.1-flash";
+const sheetChat = (model, text, workbooks) =>
+	call("chat", { model, messages: [{ role: "user", content: text, workbooks }] }, key);
+const fullTable = "【工作表 数据】\n行号\tA\tB\n1\t测量\t1\n".padEnd(95990, "1")+"\n2392\t2";
+const workbook = { name: "测量.xlsx", text: fullTable };
+assert.equal((await sheetChat(deepseek,"分析表格",[workbook])).code,200);
+assert.ok(body.messages.at(-1).content.includes(fullTable));
+assert.equal((await sheetChat(deepseek,"分析表格",[workbook,workbook])).code,400);
+assert.equal((await sheetChat(deepseek,"a".repeat(16001),[workbook])).code,400);
+assert.equal((await sheetChat("gpt-5.4","test",[workbook])).code,400);
+assert.equal((await sheetChat(deepseek,"test",[{ name:"test.xls",text:"无效内容"}])).code,400);
+const sseTest = async (chunks) => {
+	scope.fetch = () => new Response(chunks.map(chunk =>
+		"data: " + JSON.stringify({ choices:[chunk] }) + "\n\n").join(""));
+	try { return (await chat(deepseek)).result; }
+	finally { scope.fetch = respond; }
+};
+const finalEvent = {delta:{},finish_reason:"stop"};
+const burst = await sseTest([
+	{delta:{reasoning_content:"思"}}, {delta:{reasoning_content:"考"}},
+	...Array.from("图形与数据✅", content => ({delta:{content}})), finalEvent,
+]);
+const events = burst.split("\n").filter(line => line.startsWith("data: {"))
+	.map(line => JSON.parse(line.slice(6)).choices[0]);
+assert.equal(events.map(e => e.delta.content).join(""), "图形与数据✅");
+assert.equal(events.map(e => e.delta.reasoning_content).join(""), "思考");
+assert.equal(events.at(-1).finish_reason, "stop");
+assert.match(await sseTest([{delta:{content:"完整答案"}}, finalEvent]),/\[DONE\]/);
+assert.match(await sseTest([{delta:{reasoning_content:"中途断开"}}, finalEvent]),/回复中断/);
+assert.match(await sseTest([{delta:{content:"不完整"}}]),/回复中断/);
 assert.equal((await vision(deepseek, [img])).code, 200);
 assert.equal(body.model, deepseek);
 assert.equal(body.messages.at(-1).content[1].image_url.url, img);

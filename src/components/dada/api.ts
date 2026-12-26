@@ -159,6 +159,7 @@ export interface StreamChatParams {
 		role: "user" | "assistant";
 		content: string;
 		pictures?: string[];
+		workbooks?: Array<{ name: string; text: string }>;
 	}>;
 	model: string;
 	accessKey?: string;
@@ -217,6 +218,8 @@ export async function streamChat(
 	const decoder = new TextDecoder("utf-8");
 	let buffer = "";
 	let hitLengthLimit = false;
+	let stopped = false;
+	let hasContent = false;
 
 	const processLine = (rawLine: string): boolean => {
 		const line = rawLine.trim();
@@ -261,6 +264,7 @@ export async function streamChat(
 				finish_reason?: string;
 			};
 			if (first?.finish_reason === "length") hitLengthLimit = true;
+			if (first?.finish_reason === "stop") stopped = true;
 			const delta = first?.delta;
 			if (delta) {
 				if (
@@ -271,6 +275,7 @@ export async function streamChat(
 					params.onReasoningDelta(delta.reasoning_content);
 				}
 				if (typeof delta.content === "string" && delta.content.length > 0) {
+					if (delta.content.trim()) hasContent = true;
 					params.onContentDelta(delta.content);
 				}
 			}
@@ -304,8 +309,8 @@ export async function streamChat(
 			}
 		}
 		if (hitLengthLimit) return "length";
-		if (!doneByMarker)
-			throw new Error("连接中断，未收到完整回复，请稍后重试。");
+		if (!doneByMarker && !(stopped && hasContent))
+			throw new Error("连接中断，未收到完整回复。");
 		return "complete";
 	} finally {
 		reader.releaseLock();

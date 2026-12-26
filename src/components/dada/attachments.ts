@@ -1,4 +1,9 @@
-export type Attachment = { name: string; text?: string; image?: string };
+export type Attachment = {
+	name: string;
+	text?: string;
+	image?: string;
+	workbook?: boolean;
+};
 export const fileTypes =
 	".txt,.csv,.tsv,.md,.log,.json,.xml,.yaml,.yml,.js,.ts,.css,.py,.html,.htm,.pptx,.ppt,.docx,.xlsx,.xls,.jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp";
 const decoder = new TextDecoder();
@@ -75,7 +80,7 @@ async function readWorkbook(file: File, modern: boolean) {
 				if (data.error) reject(Error(data.error));
 				else resolve(data.text);
 			};
-			worker.postMessage({ buffer, limit }, [buffer]);
+			worker.postMessage({ buffer }, [buffer]);
 		});
 	} finally {
 		clearTimeout(timer);
@@ -287,9 +292,11 @@ export async function readAttachment(file: File): Promise<Attachment> {
 	if (ext === "pptx" || ext === "docx")
 		text = await readOffice(file, ext === "pptx");
 	else if (ext === "ppt") text = legacySlides(await file.arrayBuffer());
-	else if (ext === "xlsx" || ext === "xls")
+	else if (ext === "xlsx" || ext === "xls") {
 		text = await readWorkbook(file, ext === "xlsx");
-	else if (
+		if (!text) throw Error("没有可读取的可见单元格");
+		return { name, text, workbook: true };
+	} else if (
 		file.type.startsWith("text/") ||
 		fileTypes.split(",").includes("." + ext)
 	) {

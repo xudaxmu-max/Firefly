@@ -1,55 +1,73 @@
 import { read, utils } from "xlsx";
 
-// Read cached values only. Sparse cell addresses preserve gaps without expanding
-// large sheet dimensions into a mostly empty rectangle.
-self.onmessage = ({
-	data,
-}: MessageEvent<{ buffer: ArrayBuffer; limit: number }>) => {
+// Preserve original row/column identities but send each column label only once.
+// Never expand !ref: formatting alone can extend a sheet to row 1,048,576.
+const maxText = 1500000;
+const tooLarge = new Error("工作表提取后超过 150 万字符，请分表上传");
+self.onmessage = ({ data }: MessageEvent<{ buffer: ArrayBuffer }>) => {
 	try {
 		const book = read(data.buffer, {
 			type: "array",
 			cellStyles: true,
 			cellHTML: false,
 			bookVBA: false,
-			sheetRows: data.limit + 1,
 		});
-		let text = "";
+		const lines: string[] = [];
+		let size = 0;
+		function append(line: string) {
+			size += line.length + 1;
+			if (size > maxText) throw tooLarge;
+			lines.push(line);
+		}
 		for (const [i, name] of book.SheetNames.entries()) {
 			if (book.Workbook?.Sheets?.[i]?.Hidden) continue;
 			const sheet = book.Sheets[name];
 			if (!sheet) continue;
-			if (
-				sheet["!fullref"] &&
-				utils.decode_range(sheet["!fullref"]).e.r > data.limit
-			) {
-				throw new RangeError();
-			}
-			let previous = -1;
+			const rows = new Map<number, Map<number, string>>();
+			const columns = new Set<number>();
+			let valuesSize = 0;
 			for (const key of Object.keys(sheet)) {
 				if (!/^[A-Z]{1,3}\d+$/.test(key)) continue;
 				const { r, c } = utils.decode_cell(key);
 				if (sheet["!rows"]?.[r]?.hidden || sheet["!cols"]?.[c]?.hidden)
 					continue;
 				const cell = sheet[key];
-				if (cell.t === "z") continue;
-				const value = String(
-					cell.w ?? cell.v ?? (cell.f ? `=${cell.f}` : ""),
-				).trim();
+				const value = String(cell.w ?? cell.v ?? (cell.f ? `=${cell.f}` : ""))
+					.replace(/[\n\r\t]+/g, " ")
+					.trim();
 				if (!value) continue;
-				if (previous < 0) text += `【工作表 ${name}】\n`;
-				else text += previous === r ? "\t" : "\n";
-				text += `${key}=${value.replace(/[\n\r\t]+/g, " ")}`;
-				previous = r;
-				if (text.length > data.limit) throw new RangeError();
+				valuesSize += value.length + 1;
+				if (size + valuesSize > maxText) throw tooLarge;
+				const row = rows.get(r) ?? new Map<number, string>();
+				row.set(c, value);
+				rows.set(r, row);
+				columns.add(c);
 			}
-			if (previous >= 0) text += "\n";
+			if (!rows.size) continue;
+			const cols = [...columns].sort((a, b) => a - b);
+			// For very sparse grids, explicit field names are smaller than empty columns.
+			const sparse = cols.length * rows.size > valuesSize * 2;
+			append(`【工作表 ${JSON.stringify(name)}】`);
+			append(
+				sparse
+					? "行号\t列=值"
+					: `行号\t${cols.map((c) => utils.encode_col(c)).join("\t")}`,
+			);
+			for (const r of [...rows.keys()].sort((a, b) => a - b)) {
+				const row = rows.get(r);
+				if (!row) continue;
+				const fields = sparse
+					? Array.from(row, ([c, v]) => `${utils.encode_col(c)}=${v}`)
+					: cols.map((c) => row.get(c) ?? "");
+				append(`${r + 1}\t${fields.join("\t").trimEnd()}`);
+			}
 		}
-		self.postMessage({ text: text.trim() });
+		self.postMessage({ text: lines.join("\n") });
 	} catch (error) {
 		self.postMessage({
 			error:
-				error instanceof RangeError
-					? "工作簿过大，请只保留需要分析的行列或分表上传"
+				error === tooLarge
+					? tooLarge.message
 					: "无法读取工作簿，请解除加密或另存为 XLSX 后再试",
 		});
 	}
