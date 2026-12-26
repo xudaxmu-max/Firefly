@@ -313,14 +313,9 @@ const sorts = [
  .choice:hover,.search:hover {border-color:var(--inactive);}
  .choice:focus-within,.search:focus-within {outline:2px solid currentColor;outline-offset:2px;}
  .search input::placeholder {color:var(--sub);}
- option {background:var(--rail);color:inherit;}
  @supports (appearance:base-select) {
-  .filters select,.filters select::picker(select) {appearance:base-select}
-  .filters select {align-items:center;min-width:8.9rem;}
+  .filters select {appearance:base-select;align-items:center;min-width:8.9rem;}
   .filters select::picker-icon {display:none;}
-  .filters select::picker(select) {margin-block:.4rem;background:var(--rail);color:inherit;border:1px solid var(--edge);border-radius:1.1rem;padding:.35rem;box-shadow:0 10px 35px #0004;}
-  option {padding:.65rem .8rem;border-radius:.8rem;font-size:.88rem;cursor:pointer;}
-  option:hover,option:focus,option:checked {background:var(--active);}
  }
  @media(max-width:40rem){
   .filters {display:grid;grid-template-columns:1fr 1fr;gap:.5rem;}
@@ -330,4 +325,43 @@ const sorts = [
   .choice::after {right:.85rem;}
   .choice svg {left:.8rem;}
  }
+</style>
+
+<style is:global>
+	/* The filters are rendered by Astro, the page picker by AnimeGrid. */
+	[data-anime-shelf] select { color-scheme: light; }
+	html.dark [data-anime-shelf] select { color-scheme: dark; }
+	[data-anime-shelf] option,
+	[data-anime-shelf] .jump select {
+		background-color: var(--rail);
+		color: var(--ink);
+	}
+	@supports (appearance: base-select) {
+		[data-anime-shelf] .jump select,
+		[data-anime-shelf] select::picker(select) {
+			appearance: base-select;
+		}
+		[data-anime-shelf] select::picker(select) {
+			max-height: min(22rem, 50dvh);
+			overflow-y: auto;
+			overscroll-behavior: contain;
+			scrollbar-width: thin;
+			margin-block: .4rem;
+			background: var(--rail);
+			color: var(--ink);
+			border: 1px solid var(--edge);
+			border-radius: 1.1rem;
+			padding: .35rem;
+			box-shadow: 0 10px 35px #0004;
+		}
+		[data-anime-shelf] option {
+			padding: .65rem .8rem;
+			border-radius: .8rem;
+			font-size: .88rem;
+			cursor: pointer;
+		}
+		[data-anime-shelf] option:is(:hover, :focus, :checked) {
+			background-color: var(--active);
+		}
+	}
 </style>
