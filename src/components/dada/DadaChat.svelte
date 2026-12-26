@@ -8,6 +8,7 @@ import {
 	STARTER_PROMPTS,
 	STORAGE_KEYS,
 } from "./config";
+import { resolveImageSize } from "./imageSize";
 import { inlineResults } from "./inlinePreview";
 import KeyQuotaModal from "./KeyQuotaModal.svelte";
 import ModelPicker from "./ModelPicker.svelte";
@@ -243,6 +244,14 @@ let renderedTick = $state(0);
 let fileError = $state("");
 
 const isImageModelSelected = $derived(/^gpt-image-/i.test(selectedModel));
+let drawingSize = $state("");
+const draftSize = $derived(
+	isImageModelSelected && inputText.trim() && !isGenerating
+		? resolveImageSize(
+				interruptedTurn(inputText.trim())?.content ?? inputText.trim(),
+			)
+		: null,
+);
 
 const activeSession = $derived(
 	sessions.find((s) => s.id === activeSessionId) ?? null,
@@ -698,7 +707,7 @@ async function sendPrompt(overrideText?: string) {
 			),
 	].join("\n\n");
 	if (
-		files.length &&
+		(files.length || isImageModelSelected) &&
 		payloadText.length > (isImageModelSelected ? 4000 : 16000)
 	) {
 		fileError = isImageModelSelected
@@ -729,6 +738,10 @@ async function sendPrompt(overrideText?: string) {
 		attachments: draft.length ? draft : undefined,
 		createdAt: now,
 	};
+	if (isImageModelSelected) {
+		const { ratio, size } = resolveImageSize(payloadText);
+		drawingSize = `${size.replace("x", " × ")}（${ratio}）`;
+	}
 	const assistantMsgId = createId("a");
 	const assistantMsg: DadaMessage = {
 		id: assistantMsgId,
@@ -1367,7 +1380,7 @@ function sentTime(at: number) {
 									{:else if msg.streaming && !(msg.images && msg.images.length > 0)}
 										<div class="dada-thinking-dots" role="status" aria-label={drawingImage ? "正在绘制" : "正在思考"}>
 											<span></span><span></span><span></span>
-											{#if drawingImage}正在绘制 1024 × 1024 图像…{/if}
+											{#if drawingImage}正在绘制 {drawingSize}…{/if}
 										</div>
 									{/if}
 
@@ -1553,7 +1566,7 @@ function sentTime(at: number) {
 			class="dada-textarea"
 			rows="1"
 			placeholder={isImageModelSelected
-				? "描述你想生成的图片"
+				? "描述图片，可加 16:9、9:16 等比例"
 				: "有问题，尽管问"}
 			aria-label="输入消息"
 			oninput={() => { fileError = ""; resizeTextarea(); }}
@@ -1578,6 +1591,11 @@ function sentTime(at: number) {
             <button type="button" class="dada-icon-btn dada-quota-trigger" title={quotaTitle} aria-label={quotaTitle} onclick={openQuota}>
                 <QuotaRing percent={quota?.percent ?? null} />
             </button>
+			{#if draftSize}
+				<span class="dada-image-size" title={`画幅 ${draftSize.ratio}，${draftSize.size} 像素`}>
+					{draftSize.ratio}<span>{draftSize.size.replace("x", " × ")}</span>
+				</span>
+			{/if}
             <ModelPicker {models} selected={selectedModel} defaultId={balance?.defaultModel ?? models[0]?.id} {effort} onSelect={handleModelChange} onEffort={(v)=>{preferences[selectedModel]=v}} />
 			{#if isGenerating}
 				<button
@@ -2515,10 +2533,24 @@ function sentTime(at: number) {
 	}
 	.dada-textarea::placeholder { color: #acadb1; }
 	.dada-composer-bar {
+		container-type: inline-size;
 		margin-top: 1.05em;
 		display: flex;
 		align-items: center;
 		gap: .7em;
+	}
+	.dada-composer-bar:has(.dada-image-size) .dada-quota-trigger { margin-right: 0; }
+	.dada-image-size {
+		flex: none;
+		margin-right: auto;
+		color: #f0f1f3;
+		font-size: .85em;
+		white-space: nowrap;
+		font-variant-numeric: tabular-nums;
+	}
+	.dada-image-size span { margin-left: .68em; color: #c6c8cd; }
+	@container (width < 560px) {
+		.dada-image-size span { display: none; }
 	}
 	.dada-attach,.dada-quota-trigger { border-radius: 50%;flex:none; }
  .dada-quota-trigger {margin-right:auto;--quota-size:clamp(23px,1.32em,29px);}

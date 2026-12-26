@@ -3,6 +3,7 @@ import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import * as money from "../cloudflare-worker/usd-wallet.js";
+import { resolveImageSize } from "../src/components/dada/imageSize.ts";
 import vm from "node:vm";
 let source = readFileSync(
 	new URL("../cloudflare-worker/dada-proxy.js", import.meta.url),
@@ -52,6 +53,7 @@ function respond(url, init) {
 	);
 }
 const scope = {
+	resolveImageSize,
 	...money,
 	DurableObject: class {},
 	fetch: respond,
@@ -233,6 +235,44 @@ assert.equal((await bal()).used_usd, 0.04068);
 		assert.match(await (await request()).text(), /未返回有效图片/);
 		await checkReleased();
 		assert.equal(calls, 5);
+		// Exercise the actual /api/chat -> images/generations request, including
+		// mixed punctuation and prompts restored by the editor after a retry.
+		const cases = [
+			["海边的日落，16：9", "1536x864"],
+			["图片比例：16：9", "1536x864"],
+			["闹钟显示 12:16:09", "1024x1024"],
+			["蓝色的海 16 : 9", "1536x864"],
+			["横图，改为 9:16", "864x1536"],
+			["竖屏，十六比九", "1536x864"],
+			["16:9 改成 3比4", "960x1280"],
+			["４∶３", "1280x960"],
+			["1920×1080", "1536x864"],
+			["9x16", "864x1536"],
+			["手机壁纸", "864x1536"],
+			["宽屏，1:1", "1024x1024"],
+			["卡通猫", "1024x1024"],
+			["下午 9:16，时钟", "1024x1024"],
+			["16:9\n\n【附件 \"test.txt\"】\n9:16", "1536x864"],
+		];
+		const sizes = [];
+		env.OPENAI_RELAY.get = () => ({ fetch: (_, init) => {
+			const payload = JSON.parse(init.body);
+			sizes.push(payload.size);
+			assert.equal(payload.n, 1);
+			assert.equal(payload.prompt, cases[sizes.length-1][0]);
+			return Response.json({ data: [] });
+		} });
+		for (const [content, size] of cases) {
+			const reply = await call("chat", { model, messages: [
+				{role:"user",content:"之前的 21:9"}, {role:"user",content},
+			] }, key);
+			assert.equal(reply.code, 200);
+			assert.equal(sizes.at(-1), size, content);
+			assert.ok(reply.result.includes(`"size":"${size}"`));
+		}
+		assert.equal(sizes.length, cases.length);
+		await checkReleased();
+		console.log("PASS", cases.length, "image sizes, original prompts, single request and SSE");
 		console.log("PASS image timeout, body stall, cancel, invalid data, conflict, late result and zero-cost unlock");
 	} finally {
 		env.OPENAI_RELAY.get = relay;

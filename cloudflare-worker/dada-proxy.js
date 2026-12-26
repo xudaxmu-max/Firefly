@@ -12,6 +12,7 @@
  */
 
 import { DurableObject } from "cloudflare:workers";
+import { resolveImageSize } from "../src/components/dada/imageSize.ts";
 import { wallet, setupWallet, prices, costNano, IMAGE_TIMEOUT_MS } from "./usd-wallet.js";
 
 export class DollarWallet extends DurableObject {
@@ -945,6 +946,7 @@ async function handleChat(request, env, ctx, corsHeaders) {
 				.reverse()
 				.find((m) => m.role === "user");
 			const imagePrompt = (lastUserMsg?.content || "").trim().slice(0, 4000);
+			const { size } = resolveImageSize(imagePrompt);
 			if (!imagePrompt) {
 				return jsonResponse(
 					{ error: "请输入图片描述提示词。" },
@@ -991,7 +993,7 @@ async function handleChat(request, env, ctx, corsHeaders) {
 						model: requestedModel,
 						prompt: imagePrompt,
 						n: 1,
-						size: "1024x1024",
+						size,
 						quality: "medium",
 						output_format: "webp",
 						output_compression: 85,
@@ -1021,7 +1023,7 @@ async function handleChat(request, env, ctx, corsHeaders) {
 					let failure;
 					try {
 						if (request.signal?.aborted) return disconnect();
-						send({ status: "generating_image" });
+						send({ status: "generating_image", size });
 						// Bound both response headers and body. Relay cancellation alone
 						// cannot guarantee a stuck upstream actually rejects the read.
 						const interrupted = new Promise((_, reject) => {

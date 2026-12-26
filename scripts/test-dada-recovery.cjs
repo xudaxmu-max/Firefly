@@ -84,7 +84,7 @@ async function check(browser, keyed) {
 async function checkImageRecovery(browser) {
 	const page = await browser.newPage({ serviceWorkers: "block" });
 	const image = "gpt-image-2.6-sunburst";
-	const prompt = "画一只小猫";
+	const prompt = "画一只小猫，16：9";
 	const sent = [];
 	await page.addInitScript(({ image, prompt }) => {
 		const messages = [prompt, "还没好吗", "重试"].flatMap((content, i) => [
@@ -122,12 +122,16 @@ async function checkImageRecovery(browser) {
 		await retry.waitFor();
 		assert.match(await rows.first().innerText(), /已中断/);
 		assert.equal(await page.locator(".dada-reasoning").count(), 0);
+		for (const [input, expected] of [[prompt,"1536x864"],["海边 9:16","864x1536"],["小猫","1024x1024"],["重试","1536x864"]]) {
+			await page.locator(".dada-textarea").fill(input);
+			await page.locator(`.dada-image-size[title*="${expected}"]`).waitFor();
+		}
 		await page.locator(".dada-textarea").fill("还没好吗？");
 		await page.locator(".dada-send-btn").click();
 		await page.getByText(/点「重新生成」可使用原来的描述/).first().waitFor();
 		assert.equal(sent.length, 0);
 		await retry.click();
-		await page.getByText(/正在绘制 1024 × 1024/).waitFor();
+		await page.getByText(/正在绘制 1536 × 864（16:9）/).waitFor();
 		await page.locator(".dada-stop-btn").click();
 		release();
 		await rows.last().getByText(/已停止等待/).waitFor();
