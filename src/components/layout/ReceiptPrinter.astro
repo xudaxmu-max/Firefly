@@ -2,8 +2,8 @@
 import Signature from "@/components/common/Signature.astro";
 import { url } from "@/utils/url-utils";
 import ReceiptBasket from "./ReceiptBasket.astro";
-import TopicDie from "./TopicDie.astro";
 import { journalReceipts } from "./ReceiptPrinter";
+import TopicDie from "./TopicDie.astro";
 
 const entries = journalReceipts();
 const receipt = entries[0];
