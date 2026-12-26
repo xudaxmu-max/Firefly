@@ -28,6 +28,7 @@ const CODE_LANG_ALIASES: Record<string, string> = {
 	ts: "typescript",
 	mts: "typescript",
 	py: "python",
+	python3: "python",
 	sh: "bash",
 	shell: "bash",
 	zsh: "bash",
@@ -241,12 +242,20 @@ function highlightCode(raw: string, lang: string): string {
 	return out;
 }
 
-function renderCodeBlock(rawCode: string, rawLang: string): string {
+export function renderCodeBlock(
+	rawCode: string,
+	rawLang: string,
+	closed = true,
+): string {
 	const lang = normalizeLang(rawLang);
+	const preview =
+		closed && /^(python3?|py|html|htm)$/i.test(rawLang.trim().split(/\s+/)[0])
+			? ` data-preview="${lang}"`
+			: "";
 	const cleanCode = rawCode.replace(/\n$/, "");
 	const highlighted = highlightCode(cleanCode, lang);
 	return (
-		`<div class="dada-codeblock">` +
+		`<div class="dada-codeblock"${preview}>` +
 		`<div class="dada-codebar">` +
 		`<span class="dada-codelang">${escapeHtml(lang)}</span>` +
 		`<button type="button" class="dada-code-copy" data-copy-code="${escapeAttr(cleanCode)}">复制</button>` +
@@ -346,15 +355,11 @@ export function renderMarkdown(source: string): string {
 	};
 
 	const restoreTokens = (text: string): string => {
-		let out = text;
-		// Loop twice in case a nested placeholder appeared inside a block
-		for (let pass = 0; pass < 2; pass++) {
-			out = out.replace(/@@DADA_TOK_(\d+)@@/g, (_m, i: string) => {
-				const idx = Number(i);
-				return placeholders[idx] ?? "";
-			});
-		}
-		return out;
+		// Never expand placeholder-looking text inside already escaped code.
+		return text.replace(
+			/@@DADA_TOK_(\d+)@@/g,
+			(_m, i: string) => placeholders[Number(i)] ?? "",
+		);
 	};
 
 	let text = source.replace(/\r\n/g, "\n");
@@ -368,7 +373,7 @@ export function renderMarkdown(source: string): string {
 	text = text.replace(
 		/```([^\n`]*)\n([\s\S]*)$/,
 		(_m, lang: string, code: string) =>
-			`\n${pushPlaceholder(renderCodeBlock(code, lang))}\n`,
+			`\n${pushPlaceholder(renderCodeBlock(code, lang, false))}\n`,
 	);
 
 	// 2. Extract inline code spans

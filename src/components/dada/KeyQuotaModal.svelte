@@ -29,7 +29,7 @@ let inputEl = $state<HTMLInputElement | null>(null);
 
 $effect(() => {
 	if (open) {
-		keyInput = accessKey;
+		keyInput = "";
 		inputError = "";
 		requestAnimationFrame(() => inputEl?.focus({ preventScroll: true }));
 	}
@@ -161,7 +161,7 @@ function handleKeydown(event: KeyboardEvent) {
 				</div>
 
 				<div class="dada-key-meta">
-					<span>密钥：<code>{accessKey}</code></span>
+					<span>密钥：<code>•••• ···· {accessKey.length > 8 ? accessKey.slice(-4) : ""}</code></span>
 					{#if balance?.note}
 						<span class="dada-key-note">{balance.note}</span>
 					{/if}
@@ -191,7 +191,7 @@ function handleKeydown(event: KeyboardEvent) {
 						bind:value={keyInput}
 						id="dada-key-input"
 						class="dada-key-input"
-						type="text"
+						type="password"
 						placeholder="DADA-XXXX-XXXX"
 						autocomplete="off"
 						spellcheck="false"

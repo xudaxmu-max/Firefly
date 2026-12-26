@@ -10,7 +10,9 @@ export function getWorkerBaseUrl(): string {
 	return raw.trim().replace(/\/+$/, "");
 }
 
-export function isWorkerConfigured(baseUrl = getWorkerBaseUrl()): boolean {
+export function isWorkerConfigured(
+	baseUrl: string = getWorkerBaseUrl(),
+): boolean {
 	if (!baseUrl) return false;
 	if (baseUrl.includes("your-subdomain.workers.dev")) return false;
 	return /^https?:\/\/.+/i.test(baseUrl);

@@ -6,8 +6,9 @@ import {
 	FALLBACK_MODELS,
 	STARTER_PROMPTS,
 } from "./config";
+import { inlineResults } from "./inlinePreview";
 import KeyQuotaModal from "./KeyQuotaModal.svelte";
-import { preloadKatex, renderMarkdown } from "./markdown";
+import { preloadKatex, renderCodeBlock, renderMarkdown } from "./markdown";
 import {
 	createEmptySession,
 	createId,
@@ -60,6 +61,7 @@ let confirmDeleteTimer: ReturnType<typeof setTimeout> | null = null;
 let copiedMsgId = $state<string | null>(null);
 let previewImage = $state<string | null>(null);
 let renderedTick = $state(0);
+let fileError = $state("");
 
 const isImageModelSelected = $derived(/^gpt-image-/i.test(selectedModel));
 
@@ -305,6 +307,62 @@ function stopGeneration() {
 	saveSessions(sessions);
 }
 
+async function previewFile(file: File) {
+	const sessionId = activeSessionId;
+	const py = /\.py$/i.test(file.name);
+	if (!py && !/\.html?$/i.test(file.name)) {
+		fileError = "仅支持 .py、.html 和 .htm 文件";
+		return;
+	}
+	if (file.size > 100000 || isGenerating) {
+		fileError = isGenerating
+			? "请等当前回复完成后再拖入文件"
+			: "文件大小请控制在 100 KB 以内";
+		return;
+	}
+	try {
+		const content = await file.text();
+		if (!content.trim()) {
+			fileError = "文件内容为空";
+			return;
+		}
+		if (sessionId !== activeSessionId) return;
+		const now = Date.now();
+		const msg: DadaMessage = {
+			id: createId("local"),
+			role: "assistant",
+			content,
+			createdAt: now,
+			localFile: { name: file.name, language: py ? "python" : "html" },
+		};
+		sessions = sortSessions(
+			sessions.map((s) =>
+				s.id === sessionId
+					? {
+							...s,
+							title: s.messages.length ? s.title : file.name,
+							updatedAt: now,
+							messages: [...s.messages, msg],
+						}
+					: s,
+			),
+		);
+		fileError = "";
+		saveSessions(sessions);
+		await tick();
+		scrollToBottom(true);
+	} catch {
+		fileError = "无法读取文件，请使用 UTF-8 文本文件";
+	}
+}
+
+function handleFileDrop(event: DragEvent) {
+	if (!event.dataTransfer?.types.includes("Files")) return;
+	event.preventDefault();
+	const file = event.dataTransfer.files[0];
+	if (event.type === "drop" && file) void previewFile(file);
+}
+
 async function sendPrompt(overrideText?: string) {
 	const text = (overrideText !== undefined ? overrideText : inputText).trim();
 	if (!text || isGenerating) return;
@@ -368,7 +426,10 @@ async function sendPrompt(overrideText?: string) {
 			.find((s) => s.id === targetSessionId)
 			?.messages.filter(
 				(m) =>
-					m.id !== assistantMsgId && !m.error && m.content.trim().length > 0,
+					m.id !== assistantMsgId &&
+					!m.localFile &&
+					!m.error &&
+					m.content.trim().length > 0,
 			)
 			.map((m) => ({
 				role: m.role,
@@ -789,7 +850,13 @@ onMount(() => {
 					{#each activeMessages as msg (msg.id)}
 						{#if msg.role === "user"}
 							<div class="dada-msg-row dada-msg-user">
-								<div class="dada-user-bubble">{msg.content}</div>
+								{#if /\x60{3}(?:py|python3?|html?)\s*\n/i.test(msg.content)}
+									<div class="dada-markdown dada-user-code" use:inlineResults={true}>
+										{@html renderMsg(msg.content, renderedTick)}
+									</div>
+								{:else}
+									<div class="dada-user-bubble">{msg.content}</div>
+								{/if}
 							</div>
 						{:else}
 							<article class="dada-msg-row dada-msg-assistant">
@@ -800,8 +867,10 @@ onMount(() => {
 								</div>
 								<div class="dada-assistant-body">
 									<div class="dada-assistant-meta">
-										<span class="dada-assistant-name">哒哒</span>
-										{#if msg.model}
+										<span class="dada-assistant-name">{msg.localFile ? "本地预览" : "哒哒"}</span>
+										{#if msg.localFile}
+											<span class="dada-assistant-model">{msg.localFile.name}</span>
+										{:else if msg.model}
 											<span class="dada-assistant-model">{currentModelLabel(msg.model)}</span>
 										{/if}
 									</div>
@@ -814,8 +883,8 @@ onMount(() => {
 									{/if}
 
 									{#if msg.content}
-										<div class="dada-markdown">
-											{@html renderMsg(msg.content, renderedTick)}
+										<div class="dada-markdown" use:inlineResults={!msg.streaming && !msg.error}>
+											{@html msg.localFile ? renderCodeBlock(msg.content, msg.localFile.language) : renderMsg(msg.content, renderedTick)}
 											{#if msg.streaming}
 												<span class="dada-stream-cursor" aria-hidden="true"></span>
 											{/if}
@@ -938,6 +1007,8 @@ onMount(() => {
 </div>
 
 <svelte:window
+	ondragover={handleFileDrop}
+	ondrop={handleFileDrop}
 	onkeydown={(e) => {
 		if (previewImage && e.key === "Escape") previewImage = null;
 	}}
@@ -954,7 +1025,14 @@ onMount(() => {
 				? "描述你想生成的画面（风格、主体、光影）…（Enter 开始生图）"
 				: "问问哒哒任何问题…（Enter 发送，Shift + Enter 换行）"}
 			aria-label="输入消息"
-			oninput={resizeTextarea}
+			oninput={() => { fileError = ""; resizeTextarea(); }}
+			onpaste={(event) => {
+				const file = event.clipboardData?.files[0];
+				if (file && /\.(py|html?)$/i.test(file.name)) {
+					event.preventDefault();
+					void previewFile(file);
+				}
+			}}
 			onkeydown={handleComposerKeydown}
 		></textarea>
 
@@ -1014,10 +1092,12 @@ onMount(() => {
 		</div>
 	</div>
 	<p class="dada-composer-hint">
-		{#if balance?.unconfigured}
+		{#if fileError}
+			{fileError}
+		{:else if balance?.unconfigured}
 			预览模式：请先在 <code>src/components/dada/config.ts</code> 配置 Cloudflare Worker 地址
 		{:else}
-			哒哒可能犯错，重要信息请核实 · 会话记录仅保存在你的浏览器本地
+			可拖入 .py 或 .html 在本地预览 · 会话仅保存在本机 · 重要信息请核实
 		{/if}
 	</p>
 {/snippet}
@@ -1744,6 +1824,43 @@ onMount(() => {
 		font-size: 0.88em;
 	}
 
+	.dada-user-code { width: min(100%, 44rem); min-width: 0; }
+	.dada-markdown :global(.dada-output) {
+		background: #14161d;
+		border-top: 1px solid rgba(255,255,255,0.12);
+	}
+	.dada-markdown :global(.dada-output-title) {
+		color: #c9e0ff;
+		font-size: 0.8rem;
+		font-weight: 550;
+		padding: 8px 14px;
+	}
+	.dada-markdown :global(.dada-output-error) { color: #ffb2ac; }
+	.dada-markdown :global(.dada-output-text) {
+		white-space: pre-wrap;
+		overflow-wrap: anywhere;
+		font: 0.86rem/1.55 ui-monospace, monospace;
+		background: transparent;
+		color: #f5f6fa;
+		padding: 0 14px 13px;
+		margin: 0;
+		max-height: 20rem;
+		overflow: auto;
+	}
+	.dada-markdown :global(.dada-output-image),
+	.dada-markdown :global(.dada-html-output) {
+		display: block;
+		width: 100%;
+		height: auto;
+		border: 0;
+		margin: 0;
+		background: #fff;
+		color-scheme: light;
+	}
+	.dada-markdown :global(.dada-html-output) {
+		height: clamp(290px, 52vh, 620px);
+		resize: vertical;
+	}
 	.dada-markdown :global(.dada-codeblock) {
 		margin: 0.85em 0;
 		border-radius: 14px;

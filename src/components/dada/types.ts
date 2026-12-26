@@ -10,6 +10,7 @@ export interface DadaMessage {
 	createdAt: number;
 	error?: string;
 	streaming?: boolean;
+	localFile?: { name: string; language: "python" | "html" };
 }
 
 export interface DadaSession {
