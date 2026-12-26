@@ -618,6 +618,16 @@ function handleFileDrop(event: DragEvent) {
 
 const resumeWords =
 	/^(?:请)?(?:继续(?:生成|回答|写)?|重试|重新生成|接着写)[！!。.]?$/;
+const imageStatusQuery =
+	/^(?:还没好(?:吗|么)?|好了(?:吗|么)|画好了吗|生成好了吗|还要多久|进度如何)[？?！!。]*$/;
+function imageInterrupted(msg: DadaMessage) {
+	return (
+		msg.model?.startsWith("gpt-image-") &&
+		!msg.streaming &&
+		!msg.images?.length &&
+		!msg.content.trim()
+	);
+}
 function interruptedTurn(text: string) {
 	if (attachments.length || !resumeWords.test(text)) return;
 	for (let i = activeMessages.length - 1; i > 0; i -= 2) {
@@ -626,10 +636,18 @@ function interruptedTurn(text: string) {
 		if (
 			reply.role !== "assistant" ||
 			reply.model !== selectedModel ||
-			!(reply.error || reply.truncated) ||
+			!(reply.error || reply.truncated || imageInterrupted(reply)) ||
 			original.role !== "user"
 		)
 			return;
+		// In older chats a status question could itself have been sent as an
+		// image prompt while the first generation still held the key.
+		if (
+			isImageModelSelected &&
+			i > 1 &&
+			imageStatusQuery.test(original.content.trim())
+		)
+			continue;
 		if (
 			original.attachments?.length ||
 			!resumeWords.test(original.content.trim())
@@ -644,6 +662,15 @@ async function sendPrompt(overrideText?: string) {
 		(overrideText ?? inputText).trim() ||
 		(draft.length ? "请分析这些附件。" : "");
 	if (!text || isGenerating || reading || fileWarning) return;
+	if (
+		isImageModelSelected &&
+		!draft.length &&
+		imageStatusQuery.test(text) &&
+		interruptedTurn("重试")
+	) {
+		notifyHistory("上次未收到图片。点「重新生成」可使用原来的描述。");
+		return;
+	}
 	const recovery = interruptedTurn(text);
 	const files = recovery?.attachments ?? draft;
 	if (recovery && attachmentWarning(files)) {
@@ -770,6 +797,15 @@ async function sendPrompt(overrideText?: string) {
 	const controller = new AbortController();
 	activeAbort = controller;
 	isGenerating = true;
+	const drawing = isImageModelSelected;
+	let imageTimedOut = false;
+	// Leave the Worker time to report its own deadline before giving up on a lost stream.
+	const imageTimer = drawing
+		? setTimeout(() => {
+				imageTimedOut = true;
+				controller.abort();
+			}, 165_000)
+		: undefined;
 
 	let accContent = "";
 	let accReasoning = "";
@@ -848,8 +884,14 @@ async function sendPrompt(overrideText?: string) {
 			patchAssistant({
 				streaming: false,
 				content: accContent,
-				reasoning: accReasoning,
+				reasoning: drawing ? "" : accReasoning,
 				images: accImages.length > 0 ? accImages : undefined,
+				error:
+					drawing && !accImages.length
+						? imageTimedOut
+							? "生图连接超时，未收到图片。可用原描述重试。"
+							: "已停止等待，未收到图片。"
+						: undefined,
 			});
 		} else {
 			const msg = err instanceof Error ? err.message : "发送失败，请稍后重试。";
@@ -862,6 +904,7 @@ async function sendPrompt(overrideText?: string) {
 			});
 		}
 	} finally {
+		clearTimeout(imageTimer);
 		if (activeAbort === controller) {
 			activeAbort = null;
 			isGenerating = false;
@@ -1297,12 +1340,14 @@ function sentTime(at: number) {
 								</div>
 							</div>
 						{:else}
+							{@const drawingImage = msg.model?.startsWith("gpt-image-")}
+							{@const messageError = msg.error || (imageInterrupted(msg) ? "上次生图已中断，未收到图片。" : "")}
 							<article class="dada-msg-row dada-msg-assistant">
 								<div class="dada-assistant-body">
 									{#if msg.localFile}
 										<div class="dada-filename">{@render icon("file")}{msg.localFile.name}</div>
 									{/if}
-									{#if msg.reasoning && !msg.images?.length}
+									{#if msg.reasoning && !drawingImage && !msg.images?.length}
 										<details class="dada-reasoning" open={msg.streaming && !msg.content}>
 											<summary class="dada-reasoning-summary">
 												{msg.streaming && !msg.content ? "正在思考" : "思考过程"}
@@ -1320,8 +1365,9 @@ function sentTime(at: number) {
 											{/if}
 										</div>
 									{:else if msg.streaming && !(msg.images && msg.images.length > 0)}
-										<div class="dada-thinking-dots" aria-label="正在思考">
+										<div class="dada-thinking-dots" role="status" aria-label={drawingImage ? "正在绘制" : "正在思考"}>
 											<span></span><span></span><span></span>
+											{#if drawingImage}正在绘制 1024 × 1024 图像…{/if}
 										</div>
 									{/if}
 
@@ -1353,9 +1399,9 @@ function sentTime(at: number) {
 										</div>
 									{/if}
 
-									{#if msg.error || msg.truncated}
+									{#if messageError || msg.truncated}
 										<div class="dada-msg-error">
-											<span>{msg.error || (msg.content.trim()
+											<span>{messageError || (msg.content.trim()
 												? "已达到模型的长度上限，回答还没写完。"
 												: "模型在给出正文前已达到长度上限。可以要求先给结论，或把问题拆开问。")}</span>
 											{#if msg.id===activeMessages.at(-1)?.id && !isGenerating && !reading && interruptedTurn("重试")}

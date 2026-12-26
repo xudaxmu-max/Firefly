@@ -12,7 +12,7 @@
  */
 
 import { DurableObject } from "cloudflare:workers";
-import { wallet, setupWallet, prices, costNano } from "./usd-wallet.js";
+import { wallet, setupWallet, prices, costNano, IMAGE_TIMEOUT_MS } from "./usd-wallet.js";
 
 export class DollarWallet extends DurableObject {
 	constructor(ctx, env) {
@@ -120,9 +120,10 @@ function isCampusModel(env, model) {
 const CHAT_PATH = "/chat/completions";
 const IMAGE_PATH = "/images/generations";
 
-async function postJson(url, key, body) {
+async function postJson(url, key, body, signal) {
 	const response = await fetch(url, {
 		method: "POST",
+		signal,
 		redirect: "manual",
 		headers: {
 			"Content-Type": "application/json",
@@ -137,7 +138,7 @@ async function postJson(url, key, body) {
 	return response;
 }
 
-async function fetchUpstreamJson(path, payload, env, isXmuRoute = false) {
+async function fetchUpstreamJson(path, payload, env, isXmuRoute = false, signal) {
 	const body = JSON.stringify(payload);
 	if (isXmuRoute) {
 		if (
@@ -163,6 +164,7 @@ async function fetchUpstreamJson(path, payload, env, isXmuRoute = false) {
 	// 内部调用只传业务数据。中继异常时不重复提交可能已经计费的请求。
 	return stub.fetch("https://openai-relay.internal" + path, {
 		method: "POST",
+		signal,
 		headers: { "Content-Type": "application/json" },
 		body,
 	});
@@ -189,6 +191,7 @@ export class OpenAIRelayDO extends DurableObject {
 			OPENAI_BASE + pathname,
 			this.env.UPSTREAM_API_KEY,
 			await request.text(),
+			pathname === IMAGE_PATH ? request.signal : undefined,
 		);
 		const headers = new Headers();
 		const ct = upstream.headers.get("Content-Type");
@@ -835,6 +838,7 @@ async function handleChat(request, env, ctx, corsHeaders) {
 
 	let ticket;
 	let allowance;
+	const isImage = /^gpt-image-/i.test(requestedModel);
 	if (isDollar(accessKey)) {
 		if (!isXmuRoute && !Object.hasOwn(prices, requestedModel))
 			return jsonResponse(
@@ -846,6 +850,7 @@ async function handleChat(request, env, ctx, corsHeaders) {
 		const check = await ledger(env).run(isXmuRoute ? "balance" : "open", {
 			key: accessKey,
 			ticket: nonce,
+			image: isImage,
 		});
 		if (
 			check.error ||
@@ -935,7 +940,7 @@ async function handleChat(request, env, ctx, corsHeaders) {
 
 	async function generate() {
 		// === 文生图分支（gpt-image-*）===
-		if (/^gpt-image-/i.test(requestedModel)) {
+		if (isImage) {
 			const lastUserMsg = [...trimmedMessages]
 				.reverse()
 				.find((m) => m.role === "user");
@@ -971,71 +976,71 @@ async function handleChat(request, env, ctx, corsHeaders) {
 				...corsHeaders,
 			};
 
+			const upstream = new AbortController();
+			let disconnected = false;
+			const disconnect = () => {
+				disconnected = true;
+				upstream.abort();
+				// A dropped browser may end the Worker before the stream finally runs.
+				if (ticket) ctx.waitUntil(finish());
+			};
+			const requestImage = async () => {
+				const res = await fetchUpstreamJson(
+					IMAGE_PATH,
+					{
+						model: requestedModel,
+						prompt: imagePrompt,
+						n: 1,
+						size: "1024x1024",
+						quality: "medium",
+						output_format: "webp",
+						output_compression: 85,
+					},
+					env,
+					false,
+					upstream.signal,
+				);
+				if (!res.ok)
+					return { error: { ...(await readFailure(res)), status: res.status } };
+				return { image: await res.json() };
+			};
+
 			const imgStream = new ReadableStream({
+				cancel: disconnect,
 				async start(controller) {
 					const send = (obj) => {
-						controller.enqueue(
-							encoder.encode(`data: ${JSON.stringify(obj)}\n\n`),
-						);
+						if (!disconnected)
+							controller.enqueue(encoder.encode(`data: ${JSON.stringify(obj)}\n\n`));
 					};
+					request.signal?.addEventListener("abort", disconnect, { once: true });
+					const timer = setTimeout(() => upstream.abort(), IMAGE_TIMEOUT_MS);
+					const heartbeat = setInterval(() => {
+						if (!disconnected && controller.desiredSize > 0)
+							controller.enqueue(encoder.encode(": keepalive\n\n"));
+					}, 5000);
+					let failure;
 					try {
-						send({
-							choices: [
-								{
-									delta: {
-										reasoning_content:
-											"正在绘制 1024×1024 图像，预计需要 6~15 秒…",
-									},
-								},
-							],
+						if (request.signal?.aborted) return disconnect();
+						send({ status: "generating_image" });
+						// Bound both response headers and body. Relay cancellation alone
+						// cannot guarantee a stuck upstream actually rejects the read.
+						const interrupted = new Promise((_, reject) => {
+							upstream.signal.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
 						});
-
-						const heartbeat = setInterval(() => {
-							try {
-								controller.enqueue(encoder.encode(": keepalive\n\n"));
-							} catch {
-								clearInterval(heartbeat);
-							}
-						}, 5000);
-						let imgRes;
-						try {
-							imgRes = await fetchUpstreamJson(
-								IMAGE_PATH,
-								{
-									model: requestedModel,
-									prompt: imagePrompt,
-									n: 1,
-									size: "1024x1024",
-									quality: "medium",
-									output_format: "webp",
-									output_compression: 85,
-								},
-								env,
-							);
-						} finally {
-							clearInterval(heartbeat);
-						}
-
-						if (!imgRes.ok) {
-							send({
-								error: {
-									...(await readFailure(imgRes)),
-									status: imgRes.status,
-								},
-							});
-							controller.close();
+						const result = await Promise.race([requestImage(), interrupted]);
+						if (disconnected) return;
+						if (result.error) {
+							failure = result.error;
 							return;
 						}
-
-						const imgJson = await imgRes.json();
+						const imgJson = result.image;
 						const b64 = imgJson?.data?.[0]?.b64_json;
 						if (
 							typeof b64 !== "string" ||
 							!b64.startsWith("UklGR") ||
 							(imgJson.output_format && imgJson.output_format !== "webp")
 						) {
-							send({ error: { message: "生图失败：上游未返回图片数据。" } });
-							controller.close();
+							failure = { message: "生图失败，上游未返回有效图片。" };
 							return;
 						}
 
@@ -1075,6 +1080,7 @@ async function handleChat(request, env, ctx, corsHeaders) {
 							await p;
 						}
 
+						if (disconnected) return;
 						send({
 							images: [`data:image/webp;base64,${b64}`],
 							choices: [
@@ -1086,17 +1092,29 @@ async function handleChat(request, env, ctx, corsHeaders) {
 							],
 						});
 						controller.enqueue(encoder.encode("data: [DONE]\n\n"));
-						controller.close();
 					} catch {
-						send({
-							error: {
-								code: "image_unavailable",
-								message: "生图请求失败，请稍后重试。",
-							},
-						});
-						controller.close();
+						failure = upstream.signal.aborted
+							? { code: "image_timeout", message: "生图等待超时，本次未收到图片。可以用原描述重新生成。" }
+							: { code: "image_unavailable", message: "生图请求失败，请稍后重试。" };
 					} finally {
-						if (ticket) await finish();
+						clearInterval(heartbeat);
+						clearTimeout(timer);
+						try {
+							// Reuse the success settlement, or release at zero cost on error
+							// before the client can send a manual retry.
+							if (ticket) {
+								const release = finish();
+								ctx.waitUntil(release);
+								await release;
+							}
+						} catch {
+							failure = { code: "settlement_unavailable", message: "暂时无法确认结算状态，请稍后查看额度。" };
+						}
+						request.signal?.removeEventListener("abort", disconnect);
+						if (!disconnected) {
+							if (failure) send({ error: failure });
+							controller.close();
+						}
 					}
 				},
 			});

@@ -130,7 +130,11 @@ async function verify(model, id) {
 }
 
 async function main() {
-	check(["check", "test", "deploy"].includes(mode), "Expected check, test or deploy.");
+	// Health-only deployments do not submit any prompt or reserve a wallet ticket.
+	const healthOnly = mode === "deploy-health";
+	const deploying = mode === "deploy" || healthOnly;
+	check(deploying || mode === "check" || mode === "test", "Expected check, test, deploy or deploy-health.");
+	check(!healthOnly || !saveImage, "Health checks do not create images.");
 	check(!saveImage || (/\.webp$/i.test(saveImage) && !existsSync(saveImage)), "Choose an unused .webp output path.");
 	const conf = unstable_readConfig({ config });
 	check(conf.name === "dada-proxy" && conf.main === join(dir, "dada-proxy.js") &&
@@ -149,9 +153,9 @@ async function main() {
 	const previous = activeVersion();
 	console.log("Preflight OK. Active version:", previous.slice(0, 8));
 	if (mode === "check") return;
-	await balance();
+	if (!healthOnly) await balance();
 	let version = previous;
-	if (mode === "deploy") {
+	if (deploying) {
 		check(activeVersion() === previous, "Production changed during preflight.");
 		const output = wrangler(...deployArgs);
 		version = output.match(/Current Version ID:\s*([\da-f-]+)/i)?.[1];
@@ -161,13 +165,18 @@ async function main() {
 	let bytes;
 	try {
 		await waitForVersion(version);
+		if (healthOnly) {
+			check(activeVersion() === version, "Production changed during verification.");
+			console.log("Verified health and input validation. No model calls.");
+			return;
+		}
 		await verify(chat, version);
 		await pause(1200);
 		bytes = await verify(image, version);
 		check(activeVersion() === version, "Production changed during verification.");
 	} catch (failure) {
 		// Never revert a concurrent release or an existing version under test.
-		if (mode === "deploy" && version !== previous && activeVersion() === version) {
+		if (deploying && version !== previous && activeVersion() === version) {
 			wrangler("rollback", previous, "--yes", "--message", "Dada verification failed");
 			check(activeVersion() === previous, "Rollback could not be confirmed.");
 			console.error("Restored previous version:", previous.slice(0, 8));

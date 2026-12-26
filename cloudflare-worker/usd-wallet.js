@@ -11,6 +11,8 @@ export const prices = {
 	"gpt-image-2.6-sunburst": [5, 1.25, 30],
 };
 const UNIT = 1e9;
+// Leave a short settlement window after the image deadline if the edge process dies.
+export const IMAGE_TIMEOUT_MS = 150_000;
 export function costNano(model, input, output, cached = 0) {
 	const [regular, hit, out] = prices[model];
 	const discount = Math.max(0, Math.min(input, cached || 0));
@@ -86,13 +88,15 @@ export function wallet(db, action, data) {
 			return { ok: true };
 		}
 		if (!r.enabled) return fail(403, "密钥已停用。");
-		if (r.ticket && r.expires > Date.now())
-			return fail(409, "这把密钥还有请求正在处理，请稍后再试。");
+		if (r.ticket && r.expires > Date.now()) {
+			const seconds = Math.ceil((r.expires - Date.now()) / 1000);
+			return fail(409, `这把密钥还有请求正在处理，本次未提交。请等待上次请求结束，最长还需 ${seconds} 秒。`);
+		}
 		if (r.budget <= r.used) return fail(402, "美元额度已用完。");
 		db.exec(
 			"UPDATE cards SET ticket=?,expires=? WHERE id=?",
 			data.ticket,
-			Date.now() + 15 * 60 * 1000,
+			Date.now() + (data.image ? IMAGE_TIMEOUT_MS + 15_000 : 15 * 60 * 1000),
 			r.id,
 		);
 		return { remaining: r.budget - r.used };

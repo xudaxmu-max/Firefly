@@ -62,6 +62,9 @@ const scope = {
 	ReadableStream,
 	TextEncoder,
 	TextDecoder,
+	AbortController,
+	setTimeout,
+	clearTimeout,
 	setInterval,
 	clearInterval,
 	crypto,
@@ -163,6 +166,79 @@ assert.equal(body.reasoning_effort, "xhigh");
 assert.equal((await bal()).used_usd, 0.01048);
 await chat("gpt-image-2.6-sunburst");
 assert.equal((await bal()).used_usd, 0.04068);
+
+// Simulate a paid image stream with no external calls. The stalled relay
+// intentionally ignores abort so late results cannot make a second settlement.
+{
+	const model = "gpt-image-2.6-sunburst";
+	const relay = env.OPENAI_RELAY.get;
+	const pending = [];
+	const request = () => scope.worker.fetch(
+		new Request("https://test.net/api/chat", {
+			method: "POST", headers: { "X-Dada-Key": key },
+			body: JSON.stringify({ model, messages: [{ role: "user", content: "test image" }] }),
+		}), env, { waitUntil: p => pending.push(p) },
+	);
+	let calls = 0, signal, expire, complete;
+	const mock = fn => {
+		env.OPENAI_RELAY.get = () => ({ fetch: (url, init) => {
+			calls++;
+			signal = init.signal;
+			return fn();
+		} });
+	};
+	const checkReleased = async () => {
+		await Promise.all(pending);
+		assert.equal((await bal()).used_usd, 0.04068);
+		assert.ok(run("open", { key, ticket: "retry" }).remaining);
+		run("finish", { key, ticket: "retry", cost: 0 });
+	};
+	try {
+		scope.setTimeout = (fn, ms) => {
+			assert.equal(ms, money.IMAGE_TIMEOUT_MS);
+			expire = fn;
+		};
+		mock(() => new Promise(resolve => { complete = resolve; }));
+		const stalled = await request();
+		const conflict = await chat(model);
+		assert.equal(conflict.code, 409);
+		assert.match(conflict.result.error, /未提交/);
+		assert.equal(calls, 1);
+		const expires = db.exec("SELECT expires FROM cards WHERE id=1").toArray()[0].expires;
+		assert.ok(expires - Date.now() <= money.IMAGE_TIMEOUT_MS + 15000);
+		expire();
+		assert.match(await stalled.text(), /image_timeout/);
+		assert.ok(signal.aborted);
+		complete(Response.json({ data: [{ b64_json: "UklGRm8=" }] }));
+		await checkReleased();
+
+		mock(() => new Response(new ReadableStream({ start() {} })));
+		const partial = await request();
+		await new Promise(resolve => setImmediate(resolve));
+		expire();
+		assert.match(await partial.text(), /image_timeout/);
+		await checkReleased();
+
+		mock(() => new Promise(() => {}));
+		const reader = (await request()).body.getReader();
+		await reader.read();
+		await reader.cancel();
+		assert.ok(signal.aborted);
+		await checkReleased();
+
+		mock(() => Response.json({ error: {} }, { status: 503 }));
+		assert.match(await (await request()).text(), /upstream_error/);
+		await checkReleased();
+		mock(() => Response.json({ data: [] }));
+		assert.match(await (await request()).text(), /未返回有效图片/);
+		await checkReleased();
+		assert.equal(calls, 5);
+		console.log("PASS image timeout, body stall, cancel, invalid data, conflict, late result and zero-cost unlock");
+	} finally {
+		env.OPENAI_RELAY.get = relay;
+		scope.setTimeout = setTimeout;
+	}
+}
 const deepseek = "deepseek-v4.1-flash";
 // A real SSE body must travel untouched on the unlimited route only.
 const nativeBody = 'data: {"choices":[{"delta":{"content":"长回复"}}]}\n\ndata: [DONE]\n\n';
