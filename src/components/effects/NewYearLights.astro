@@ -1,0 +1,150 @@
+---
+import { url } from "@/utils/url-utils";
+---
+
+<div class="season-heading">
+	<slot />
+	<new-year-lights>
+		<button type="button" disabled aria-label="重新点亮 2027">
+			<img src={url("/assets/images/effects/neon-2027.avif")} alt="2027" width="1200" height="585" draggable="false" />
+		</button>
+		<button type="button" disabled aria-label="重新点亮 HAPPY newyear">
+			<img src={url("/assets/images/effects/neon-newyear.avif")} alt="HAPPY newyear" width="1290" height="495" draggable="false" />
+		</button>
+	</new-year-lights>
+</div>
+
+<script>
+	// Fixed Sacramento tube shapes rendered from NeonText. Reuse the glow
+	// without tracing fonts or running two extra WebGL contexts at page load.
+	class NewYearLights extends HTMLElement {
+		private events?: AbortController;
+
+		connectedCallback() {
+			this.events = new AbortController();
+			const { signal } = this.events;
+			const motion = matchMedia("(prefers-reduced-motion: reduce)");
+			for (const sign of this.querySelectorAll("button")) {
+				const clearTilt = () => {
+					sign.style.removeProperty("--pitch");
+					sign.style.removeProperty("--yaw");
+				};
+				const sync = () => {
+					sign.disabled = motion.matches;
+					if (motion.matches) {
+						sign.getAnimations().forEach((effect) => effect.cancel());
+						clearTilt();
+					}
+				};
+				sync();
+				motion.addEventListener("change", sync, { signal });
+				sign.addEventListener("pointermove", (event) => {
+					if (sign.disabled || event.pointerType !== "mouse") return;
+					const box = sign.getBoundingClientRect();
+					const x = (event.clientX - box.left) / box.width - .5;
+					const y = (event.clientY - box.top) / box.height - .5;
+					sign.style.setProperty("--pitch", `${-y * 12}deg`);
+					sign.style.setProperty("--yaw", `${x * 14}deg`);
+				}, { signal });
+				sign.addEventListener("pointerleave", clearTilt, { signal });
+				sign.addEventListener("pointercancel", clearTilt, { signal });
+				sign.addEventListener("click", () => {
+					if (sign.disabled || sign.getAnimations().length) return;
+					sign.animate(
+						{ opacity: [1, .42, .86, .6, 1], offset: [0, .18, .32, .55, 1] },
+						{ duration: 630, easing: "ease-out" },
+					);
+				}, { signal });
+			}
+		}
+
+		disconnectedCallback() {
+			this.events?.abort();
+		}
+	}
+	if (!customElements.get("new-year-lights")) {
+		customElements.define("new-year-lights", NewYearLights);
+	}
+</script>
+
+<style>
+	.season-heading {
+		grid-column: 1 / -1;
+		position: relative;
+		container-type: inline-size;
+	}
+	new-year-lights {
+		position: absolute;
+		inset: 0;
+		display: flex;
+		justify-content: space-between;
+		align-items: center;
+		pointer-events: none;
+	}
+	button {
+		position: relative;
+		display: grid;
+		place-items: center;
+		border: 0;
+		padding: 0;
+		background: transparent;
+		width: 30%;
+		margin-inline: 2%;
+		aspect-ratio: 3;
+		border-radius: 1.25rem;
+		pointer-events: auto;
+		touch-action: manipulation;
+	}
+	button:enabled { cursor: pointer; }
+	button::before {
+		content: "";
+		position: absolute;
+		inset: -28% -11%;
+		background: radial-gradient(ellipse, #190b28c9 0, #210f3799 37%, transparent 70%);
+	}
+	img {
+		position: absolute;
+		width: 124%;
+		max-width: none;
+		height: auto;
+		pointer-events: none;
+		filter: drop-shadow(0 2px 4px #420771e0);
+	}
+	button:last-child img { width: 137%; }
+	:global(html:not(.dark)) button::before { opacity: .38; }
+	:global(html:not(.dark)) img {
+		filter: drop-shadow(0 0 2px #54048f) drop-shadow(0 1px 6px #6908aba6);
+	}
+
+	@media (prefers-reduced-motion: no-preference) {
+		img {
+			transform: perspective(760px) rotateX(var(--pitch, 0deg)) rotateY(var(--yaw, 0deg));
+			transition: transform .22s ease-out;
+			animation: light-up .8s ease-out both, shimmer 7.8s 1.2s infinite;
+		}
+		button:last-child img { animation-delay: .18s, 3.4s; }
+	}
+	@keyframes light-up {
+		0% { opacity: .18; }
+		30% { opacity: .88; }
+		46% { opacity: .64; }
+		100% { opacity: 1; }
+	}
+	@keyframes shimmer {
+		0%, 52%, 54%, 57%, 100% { opacity: 1; }
+		53% { opacity: .86; }
+		55% { opacity: .93; }
+	}
+
+	@container (max-width: 58rem) {
+		new-year-lights {
+			position: relative;
+			margin: -1.4rem auto 0;
+			width: min(94%, 32rem);
+		}
+		button { width: 32%; aspect-ratio: 1.45; }
+		button::before { inset: -10% -11%; }
+		button:last-child { width: 55%; aspect-ratio: 2.5; }
+		button:last-child img { width: 126%; }
+	}
+</style>

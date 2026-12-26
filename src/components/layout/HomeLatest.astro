@@ -2,6 +2,7 @@
 import type { CollectionEntry } from "astro:content";
 import VisitorOverview from "@/components/analytics/VisitorOverview.astro";
 import FluidGlass from "@/components/effects/FluidGlass.astro";
+import NewYearLights from "@/components/effects/NewYearLights.astro";
 import VaporType from "@/components/effects/VaporType.astro";
 import AlbumRail from "@/components/features/AlbumRail.astro";
 import Calendar from "@/components/widget/Calendar.astro";
@@ -19,7 +20,9 @@ const latest = posts.filter(({ data }) => !data.draft).slice(0, effects.length);
 ---
 
 <section id="home-feed" aria-label="近期活跃度与文章" class:list={{ pair: latest.length === 2 || latest.length === 4 }}>
-	<VaporType />
+	<NewYearLights>
+		<VaporType />
+	</NewYearLights>
 	<div class="activity-row">
 		<Calendar class="home-calendar" compact />
 		<AlbumRail />
