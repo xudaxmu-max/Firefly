@@ -42,16 +42,20 @@ import MainGridLayout from "@/layouts/MainGridLayout.astro";
 
 <style>
 	.dada-root {
+		position: fixed;
+		inset: 0;
+		z-index: 40;
 		display: block;
 		width: 100%;
 		height: 100dvh;
 		overflow: hidden;
 		background: #090a0e;
 		color: #f4f5f8;
+		color-scheme: dark;
 	}
 
 	:global(html.dark) .dada-root {
-		background: rgba(8, 9, 12, 0.82);
+		background: rgba(8, 9, 12, 0.86);
 		backdrop-filter: blur(22px);
 		-webkit-backdrop-filter: blur(22px);
 	}
@@ -86,52 +90,30 @@ import MainGridLayout from "@/layouts/MainGridLayout.astro";
 		display: none !important;
 	}
 
-	:global(body:has(.dada-root) .main-layout-container) {
-		position: fixed !important;
-		inset: 0 !important;
-		top: 0 !important;
-		margin: 0 !important;
-		padding: 0 !important;
-		width: 100% !important;
-		height: 100dvh !important;
-		min-height: 100dvh !important;
-		z-index: 30 !important;
-		pointer-events: auto !important;
-	}
-
-	:global(body:has(.dada-root) .main-layout-container > div) {
-		width: 100% !important;
-		height: 100% !important;
-		max-width: none !important;
-		margin: 0 !important;
-		padding: 0 !important;
-	}
-
-	:global(body:has(.dada-root) #main-grid) {
-		display: block !important;
-		width: 100% !important;
-		height: 100% !important;
-		max-width: none !important;
-		margin: 0 !important;
-		padding: 0 !important;
-	}
-
+	/* 消除所有祖先的 transform / contain / filter，确保 .dada-root 的 position: fixed 严格对齐 (0, 0) 视口 */
+	:global(body:has(.dada-root) .main-layout-container),
+	:global(body:has(.dada-root) #main-grid),
 	:global(body:has(.dada-root) .main-content-column),
 	:global(body:has(.dada-root) #swup-container),
 	:global(body:has(.dada-root) #content-wrapper) {
-		width: 100% !important;
-		height: 100% !important;
-		max-width: none !important;
-		margin: 0 !important;
-		padding: 0 !important;
-	}
-
-	/* 消除 onload fade-in-up 的 transform 残留，确保内部弹窗/抽屉的 position: fixed 正常对齐视口 */
-	:global(html:not(.is-animating) body:has(.dada-root) #main-grid),
-	:global(html:not(.is-animating) body:has(.dada-root) #swup-container),
-	:global(html:not(.is-animating) body:has(.dada-root) #content-wrapper) {
 		transform: none !important;
 		animation: none !important;
+		filter: none !important;
+		contain: none !important;
+		will-change: auto !important;
 		opacity: 1 !important;
+		padding: 0 !important;
+		margin: 0 !important;
+		max-width: none !important;
+		width: 100% !important;
+	}
+
+	:global(body:has(.dada-root) .main-layout-container) {
+		position: fixed !important;
+		inset: 0 !important;
+		z-index: 30 !important;
+		height: 100dvh !important;
+		min-height: 100dvh !important;
+		pointer-events: auto !important;
 	}
 </style>

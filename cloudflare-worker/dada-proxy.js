@@ -700,9 +700,9 @@ async function handleChat(request, env, ctx, corsHeaders) {
 					}
 
 					if (billingMode === "free") {
-						ctx.waitUntil(
-							settleFreeUsage(env.DADA_KV, freeKvKey, freeUsedHint),
-						);
+						const p = settleFreeUsage(env.DADA_KV, freeKvKey, freeUsedHint);
+						ctx.waitUntil(p);
+						await p;
 					} else {
 						const inTok =
 							typeof imgJson?.usage?.input_tokens === "number"
@@ -718,7 +718,9 @@ async function handleChat(request, env, ctx, corsHeaders) {
 							requestedModel,
 							env,
 						);
-						ctx.waitUntil(settleKeyUsage(env.DADA_KV, accessKey, costCny));
+						const p = settleKeyUsage(env.DADA_KV, accessKey, costCny);
+						ctx.waitUntil(p);
+						await p;
 					}
 
 					send({
@@ -856,7 +858,7 @@ async function handleChat(request, env, ctx, corsHeaders) {
 	let outputChars = 0;
 	let usagePromptTokens = null;
 	let usageCompletionTokens = null;
-	let settled = false;
+	let settlePromise = null;
 
 	const parseSseLine = (rawLine) => {
 		const line = rawLine.trim();
@@ -886,14 +888,16 @@ async function handleChat(request, env, ctx, corsHeaders) {
 	};
 
 	const settleBilling = () => {
-		if (settled) return;
-		settled = true;
+		if (settlePromise) return settlePromise;
 
 		if (billingMode === "free") {
 			if (outputChars > 0 || (usageCompletionTokens ?? 0) > 0) {
-				ctx.waitUntil(settleFreeUsage(env.DADA_KV, freeKvKey, freeUsedHint));
+				settlePromise = settleFreeUsage(env.DADA_KV, freeKvKey, freeUsedHint);
+				ctx.waitUntil(settlePromise);
+			} else {
+				settlePromise = Promise.resolve();
 			}
-			return;
+			return settlePromise;
 		}
 
 		// 专属密钥模式：优先采用上游真实 usage，否则按字符保守折算
@@ -914,7 +918,9 @@ async function handleChat(request, env, ctx, corsHeaders) {
 			requestedModel,
 			env,
 		);
-		ctx.waitUntil(settleKeyUsage(env.DADA_KV, accessKey, costCny));
+		settlePromise = settleKeyUsage(env.DADA_KV, accessKey, costCny);
+		ctx.waitUntil(settlePromise);
+		return settlePromise;
 	};
 
 	const reader = upstreamRes.body.getReader();
@@ -929,7 +935,7 @@ async function handleChat(request, env, ctx, corsHeaders) {
 							parseSseLine(line);
 						}
 					}
-					settleBilling();
+					await settleBilling();
 					controller.close();
 					return;
 				}
@@ -943,13 +949,13 @@ async function handleChat(request, env, ctx, corsHeaders) {
 					controller.enqueue(value);
 				}
 			} catch (err) {
-				settleBilling();
+				await settleBilling();
 				controller.error(err);
 			}
 		},
 		async cancel(reason) {
 			// 客户端点击「停止生成」或关闭标签页时仍结算已消耗额度
-			settleBilling();
+			void settleBilling();
 			try {
 				await reader.cancel(reason);
 			} catch {

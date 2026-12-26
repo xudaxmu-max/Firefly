@@ -451,7 +451,20 @@ async function sendPrompt(overrideText?: string) {
 		renderedTick++;
 		saveSessions(sessions);
 		scrollToBottom();
+		if (
+			(accContent.length > 0 || accImages.length > 0) &&
+			!accessKey &&
+			balance?.mode === "free" &&
+			typeof balance.freeRemaining === "number"
+		) {
+			balance = {
+				...balance,
+				freeRemaining: Math.max(0, balance.freeRemaining - 1),
+				freeUsed: (balance.freeUsed ?? 0) + 1,
+			};
+		}
 		void refreshBalance();
+		setTimeout(() => void refreshBalance(), 800);
 	}
 }
 
@@ -1024,6 +1037,7 @@ onMount(() => {
 		padding-top: var(--dada-nav-safe);
 		box-sizing: border-box;
 		color: var(--dada-text);
+		color-scheme: dark;
 		overflow: hidden;
 	}
 
@@ -1777,6 +1791,28 @@ onMount(() => {
 		font-size: 0.85rem;
 		line-height: 1.58;
 		color: #e5e7eb;
+		scrollbar-width: thin;
+		scrollbar-color: rgba(255, 255, 255, 0.22) transparent;
+	}
+
+	.dada-markdown :global(.dada-pre::-webkit-scrollbar),
+	.dada-markdown :global(.dada-table-wrap::-webkit-scrollbar),
+	.dada-markdown :global(.dada-math-block::-webkit-scrollbar) {
+		height: 6px;
+		width: 6px;
+	}
+
+	.dada-markdown :global(.dada-pre::-webkit-scrollbar-thumb),
+	.dada-markdown :global(.dada-table-wrap::-webkit-scrollbar-thumb),
+	.dada-markdown :global(.dada-math-block::-webkit-scrollbar-thumb) {
+		background: rgba(255, 255, 255, 0.22);
+		border-radius: 999px;
+	}
+
+	.dada-markdown :global(.dada-pre::-webkit-scrollbar-track),
+	.dada-markdown :global(.dada-table-wrap::-webkit-scrollbar-track),
+	.dada-markdown :global(.dada-math-block::-webkit-scrollbar-track) {
+		background: transparent;
 	}
 
 	.dada-markdown :global(.dada-hl-comment) {
