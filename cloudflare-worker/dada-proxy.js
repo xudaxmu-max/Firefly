@@ -724,6 +724,7 @@ async function handleChat(request, env, ctx, corsHeaders) {
 
 	// 只接受 user / assistant 角色，防止伪造 system 覆盖站长提示词
 	const cleanedMessages = [];
+	let pictureCount = 0;
 	for (const msg of body.messages) {
 		if (!msg || typeof msg !== "object") continue;
 		const role =
@@ -735,7 +736,30 @@ async function handleChat(request, env, ctx, corsHeaders) {
 		if (!role) continue;
 		const content = typeof msg.content === "string" ? msg.content : "";
 		if (!content.trim()) continue;
-		cleanedMessages.push({ role, content });
+		const pictures = msg.pictures;
+		if (pictures !== undefined) {
+			if (
+				role !== "user" ||
+				isXmuRoute ||
+				!/^gpt-(?!image-)/.test(requestedModel) ||
+				!Array.isArray(pictures) ||
+				pictures.length + pictureCount > 4 ||
+				pictures.some(
+					(url) =>
+						typeof url !== "string" ||
+						url.length > 1500000 ||
+						!/^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(url),
+				)
+			) {
+				return jsonResponse(
+					{ error: "请选用支持图片的 GPT 对话模型，每次最多附 4 张有效图片。" },
+					400,
+					corsHeaders,
+				);
+			}
+			pictureCount += pictures.length;
+		}
+		cleanedMessages.push({ role, content, pictures });
 	}
 	if (cleanedMessages.length === 0) {
 		return jsonResponse(
@@ -1047,7 +1071,20 @@ async function handleChat(request, env, ctx, corsHeaders) {
 
 		const basePayload = {
 			model: requestedModel,
-			messages: upstreamMessages,
+			messages: upstreamMessages.map(({ role, content, pictures }) =>
+				pictures?.length
+					? {
+							role,
+							content: [
+								{ type: "text", text: content },
+								...pictures.map((url) => ({
+									type: "image_url",
+									image_url: { url },
+								})),
+							],
+						}
+					: { role, content },
+			),
 			stream: true,
 		};
 		if (effort !== undefined) basePayload.reasoning_effort = effort;
@@ -1069,8 +1106,15 @@ async function handleChat(request, env, ctx, corsHeaders) {
 
 		if (ticket) {
 			// Reserve enough for the UTF-8 upper estimate, then cap generation only when the card requires it.
+			// Do not count JPEG data URLs as text. Actual upstream token usage wins at settlement.
 			const upperBound =
-				new TextEncoder().encode(JSON.stringify(upstreamMessages)).length + 64;
+				new TextEncoder().encode(
+					JSON.stringify(
+						upstreamMessages.map(({ role, content }) => ({ role, content })),
+					),
+				).length +
+				64 +
+				pictureCount * 3500;
 			const headroom = allowance - costNano(requestedModel, upperBound, 0);
 			const tokenCost =
 				costNano(requestedModel, upperBound, 1) -
@@ -1241,7 +1285,8 @@ async function handleChat(request, env, ctx, corsHeaders) {
 			const promptTokens =
 				usagePromptTokens !== null
 					? usagePromptTokens
-					: estimateTokensFromText("a".repeat(inputCharsWithSystem));
+					: estimateTokensFromText("a".repeat(inputCharsWithSystem)) +
+						pictureCount * 3500;
 			const completionTokens =
 				usageCompletionTokens !== null
 					? usageCompletionTokens

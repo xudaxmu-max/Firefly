@@ -160,7 +160,7 @@ dialog::backdrop{background:#18181a60;backdrop-filter:blur(3px)}
 dialog p{font-size:14px;line-height:1.7;color:#424247;margin:12px 0}
 dialog label{display:block;font-size:13px;margin-bottom:10px}
 #labBrand{display:flex;align-items:center;justify-content:space-between;margin-bottom:18px}
-#labBrand img{object-fit:contain}#labBrand a{font-size:13px;text-decoration:none;color:var(--muted)}
+#labBrand img{object-fit:contain}
 #settings #issue{color:#ac2512;font-size:13px}
 #settings .primary{color:white;background:#202024}
 #settings .primary:hover{background:#343438}
@@ -181,3 +181,25 @@ dialog input{display:block;background:white;border:1px solid #d5d4d3;width:100%;
 @media(max-width:365px){.bar,main{padding-left:10px;padding-right:10px}.chamber{margin:0 10px}.chamber+.chamber:before{left:-11px}.chamberHead{font-size:13px;gap:3px}.switch button{padding:0 6px}#metrics button{font-size:12px}#legend{gap:8px}.duo b{font-size:14px}#progress .spread{font-size:11px}header img{width:99px}#progress{padding:13px 12px}#ranges button{font-size:12px}.panel{padding:13px}.caption{font-size:11px}.heading h1{font-size:21px}}
 @media(min-width:760px){.bar,main{padding-left:26px;padding-right:26px}main{padding-top:26px}.heading{margin-bottom:18px}h1{font-size:32px}.panels{grid-template-columns: minmax(320px,.9fr) minmax(390px,1.5fr);gap:16px}#summary{gap:16px}#progress{padding:19px 16px}#chambers{min-height:208px}.chamber{padding:20px 0}.duo{gap:9px;margin-top:16px}#graph{grid-column:2;grid-row:1/3;padding:18px 20px}#hydro{grid-row:2;grid-column:1}#plot{min-height:248px}#route{grid-column:1/3}#route svg.diagram{max-height:470px}#parts{grid-column:1/3;display:grid;grid-template-columns:1fr 1fr;column-gap:28px}#parts h2{grid-column:1/-1}#steps{grid-column:2;grid-row:1/3}#events{grid-column:1;grid-row:2;align-self:start}body[data-page="1"] #graph{grid-column:1/3;grid-row:auto}#stats{grid-column:1/3}#time,.small{font-size:14px}nav button{flex-direction:row;font-size:15px;gap:7px}}
 @media(orientation:landscape) and (max-height:580px){body[data-page="1"] header,body[data-page="2"] header{display:none}body[data-page="1"] .heading,body[data-page="2"] .heading{margin-bottom:6px}main{padding-top:7px}h1{font-size:18px}body[data-page="1"] #plot{min-height:185px}body[data-page="2"] #route svg.diagram{max-height:70vh}nav{height:48px;padding-bottom:0}nav button{flex-direction:row}body[data-page="1"] #graph{padding:8px 16px}body[data-page="1"] #ranges{margin-top:0;padding-top:4px}body[data-page="1"] #legend{margin:0}body[data-page="1"] .heading{display:none}}
+
+/* The connection dialog shares the lab night sky. Data views retain their instrument colors. */
+html[data-cloud] #settings::backdrop{
+ background:linear-gradient(#0b092b66,#100e2659),url("../dusk.png") center/cover #131332;
+ image-rendering:pixelated;backdrop-filter:none;
+}
+html[data-cloud] #settings{
+ color:#fff9ea;background:#191632f7;border:1px solid #b5aeff46;
+ border-radius:24px;box-shadow:0 20px 80px #0706197d;color-scheme:dark;
+ padding:clamp(16px,4vw,26px);
+}
+#labBrand{margin-bottom:26px}
+#labBrand img{background:#fff;border-radius:9px;width:min(124px,42%);height:auto}
+html[data-cloud] #note {font-size:13px;line-height:1.6;color:#c8c4df;margin:6px 0 22px}
+html[data-cloud] #settings label{color:#eceafa;font-size:14px;margin-bottom:15px}
+html[data-cloud] #settings input{color:white;background:#100f26;border:1px solid #aaa2dd59;padding:12px;margin-top:7px;}
+html[data-cloud] #settings input::placeholder{color:#9d98ba;font-size:.9rem}
+html[data-cloud] #settings input:focus{outline:2px solid #ffe076;outline-offset:1px}
+html[data-cloud] #settings .primary{background:#ffe076;color:#261b3c;box-shadow:0 3px #d7883f}
+html[data-cloud] #settings .primary:hover{background:#ffecaa}
+html[data-cloud] #settings #close{background:#ffffff10;border:1px solid #ffffff26;color:white}
+#settings #issue{color:#ffad98}

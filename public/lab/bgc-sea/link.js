@@ -11,7 +11,7 @@ function openSource(){
  $('#login').hidden=!tls;$('#issue').textContent='';
  if(production){
   $('#labBrand').hidden=false;$('#dialogTitle').textContent='仪器只读监测';
-  $('#note').textContent=client?'断开后将清空本页的读数和曲线。':'用工作台「手机监测」中的二维码填入地址。请输入 bgc_view 的只读密码。';
+  $('#note').textContent=client?'断开后将清空本页的读数和曲线。':'扫描工作台的「手机监测」二维码，或手动填写部署地址。';
   $('#login').hidden=!tls||!!client;
   $('#toDemo').hidden=!client;$('#toDemo').textContent='断开并清空读数';
   $('#viewer').parentElement.hidden=true;$('#device').parentElement.hidden=true;

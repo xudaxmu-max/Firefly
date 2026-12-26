@@ -16,10 +16,11 @@
 @media(max-width:550px){.wrap{width:calc(100% - .9rem)}.top{padding:.48rem 0}.top a{font-size:.82rem}header{margin-bottom:.45rem}.bar{grid-template-columns:1fr auto;padding:.43rem .42rem;gap:.32rem}.actions{gap:.25rem}.actions button{font-size:.78rem;padding:.3rem .38rem}.skill-set{gap:.28rem}.skill{gap:.2rem;padding:.3rem .28rem;font-size:.82rem}.skill svg{width:.86rem;height:.86rem}.pad{padding:0 .42rem .48rem;gap:.36rem}.pad button{min-height:54px}.cover-inner{padding:.48rem .8rem}}
 @media(max-width:340px){.skill svg{display:none}.skill{font-size:.79rem}.stamp{letter-spacing:.08em}}
 </style>
+<link rel="stylesheet" href="/lab/back.css?v=3">
 </head>
 <body>
 <main class="wrap">
-  <div class="top"><a href="/projects/">← 返回博客项目</a><span class="stamp">FIREFLY ARCADE / 01</span></div>
+  <div class="top"><a class="lab-return" href="/projects/" aria-label="返回实验室">实验室</a><span class="stamp">FIREFLY ARCADE / 01</span></div>
   <header><div><div class="kicker">COAST COURT</div><h1>鹈鹕羽球赛</h1></div><span class="round">先到 7 分获胜</span></header>
   <section class="board" aria-label="鹈鹕羽毛球游戏">
     <div class="scores"><div class="side"><span class="side-name">你 · 绿巾</span><strong id="home" aria-label="你的得分">0</strong></div><span class="vs">VS <span id="multiScore" class="score-chip" hidden aria-label="三球小比分"></span></span><div class="side away"><strong id="away" aria-label="电脑得分">0</strong><span class="side-name">电脑 · 橙巾</span></div></div>

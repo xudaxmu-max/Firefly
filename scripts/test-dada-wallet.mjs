@@ -140,6 +140,22 @@ const chat = (model, k = key, reasoning_effort) =>
 		{ model, reasoning_effort, messages: [{ role: "user", content: "hello" }] },
 		k,
 	);
+const img = "data:image/jpeg;base64,/9j/AA==";
+const vision = (model, pictures, role = "user") =>
+	call(
+		"chat",
+		{ model, messages: [{ role, content: "photo", pictures }] },
+		key,
+	);
+for (const blocked of [
+	vision("local", [img]),
+	vision("gpt-5.4", ["https://example.com"]),
+	vision("gpt-5.4", Array(5).fill(img)),
+	vision("gpt-5.4", [img], "assistant"),
+	vision("gpt-image-2.6-sunburst", [img]),
+]) {
+	assert.equal((await blocked).code, 400);
+}
 let r = await chat("gpt-6.3-astra", key, "xhigh");
 assert.equal(r.code, 200);
 assert.ok(r.result.includes("[DONE]"));
@@ -177,3 +193,17 @@ assert.equal(money.costNano("gpt-5.4", 300000, 1000, 0), 1522500000);
 console.log(
 	"PASS auth, batch, stock, replay, issue collision, cached input, images, effort, campus cap, failures, concurrent calls, topup, disable, CNY and long context",
 );
+
+const testPic = await call(
+	"chat",
+	{
+		model: "gpt-5.4",
+		messages: [{ role: "user", content: "example", pictures: [img] }],
+	},
+	"OLD",
+);
+assert.equal(testPic.code, 200);
+assert.equal(body.messages.at(-1).content[1].image_url.url, img);
+assert.equal(body.messages.at(-1).content[0].text, "example");
+assert.equal(body.messages.at(-1).pictures, undefined);
+console.log("vision OK");

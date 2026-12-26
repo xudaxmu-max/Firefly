@@ -1,5 +1,6 @@
 <script lang="ts">
-import { DEFAULT_FREE_DAILY_LIMIT } from "./config";
+import QuotaRing from "./QuotaRing.svelte";
+import { quotaView } from "./quota";
 import type { DadaBalanceInfo } from "./types";
 
 interface Props {
@@ -36,42 +37,7 @@ $effect(() => {
 	return () => cancelAnimationFrame(frame);
 });
 
-const isKeyMode = $derived(
-	!!accessKey && balance?.mode === "key" && balance?.valid,
-);
-
-const symbol = $derived(balance?.budgetUsd != null ? "$" : "¥");
-const limit = $derived(
-	isKeyMode
-		? (balance?.budgetUsd ?? balance?.budgetCny)
-		: (balance?.freeLimit ?? DEFAULT_FREE_DAILY_LIMIT),
-);
-const remaining = $derived(
-	isKeyMode
-		? (balance?.remainingUsd ?? balance?.remainingCny)
-		: balance?.freeRemaining,
-);
-const available = $derived(
-	!!balance &&
-		!balance.error &&
-		!balance.unconfigured &&
-		remaining != null &&
-		limit != null,
-);
-const percent = $derived(
-	available && limit && limit > 0
-		? Math.min(100, Math.max(0, ((remaining ?? 0) / limit) * 100))
-		: 0,
-);
-
-function formatAmount(val?: number, precision = 2): string {
-	if (typeof val !== "number" || !Number.isFinite(val)) return "0.00";
-	const clamped = Math.max(0, val);
-	if (precision === 4) {
-		return clamped.toFixed(4).replace(/(\.\d{2})\d*?0+$/, "$1");
-	}
-	return clamped.toFixed(2);
-}
+const quota = $derived(quotaView(balance));
 
 async function handleSubmit(event: Event) {
 	event.preventDefault();
@@ -110,7 +76,7 @@ function handleKeydown(event: KeyboardEvent) {
 			aria-labelledby="dada-modal-title"
 		>
 			<div class="dada-modal-header">
-				<h2 id="dada-modal-title" class="dada-modal-title">密钥与额度</h2>
+				<h2 id="dada-modal-title" class="dada-modal-title">额度管理</h2>
 				<button
 					type="button"
 					class="dada-icon-btn"
@@ -123,29 +89,29 @@ function handleKeydown(event: KeyboardEvent) {
 				</button>
 			</div>
 
-			{#if available}
+			{#if quota}
 				<div class="dada-quota-summary" aria-live="polite">
 					<div class="dada-quota-row">
-						<span>{isKeyMode ? "专属额度" : "每日限额"}</span>
+						<span>{quota.key ? "专属额度" : "每日限额"}</span>
 						<div class="dada-quota-value">
-							<svg class="dada-quota-ring" viewBox="0 0 32 32" fill="none" stroke-width="4" aria-hidden="true">
-								<circle cx="16" cy="16" r="13" stroke="#505155" />
-								<circle cx="16" cy="16" r="13" stroke="currentColor" pathLength="100"
-									stroke-dasharray="100" stroke-dashoffset={100 - percent} transform="rotate(-90 16 16)" />
-							</svg>
-							剩余 {Math.round(percent)}%
+							<QuotaRing percent={quota.percent} />
+							剩余 {quota.ratio}
 						</div>
 					</div>
-					{#if isKeyMode}
+					<div class="dada-quota-row">
+						<span>{quota.key ? "可用余额" : "今日可用"}</span>
+						<strong>{quota.amount}</strong>
+					</div>
+					<div class="dada-quota-row">
+						<span>{quota.key ? "总额度" : "每日总次数"}</span>
+						<span>{quota.total}</span>
+					</div>
+					{#if quota.key}
 						<div class="dada-quota-row">
 							<span>已用金额</span>
-							<span>{symbol}{formatAmount(balance?.usedUsd ?? balance?.usedCny, 4)} / {symbol}{formatAmount(limit)}</span>
+							<span>{quota.used}</span>
 						</div>
 					{/if}
-					<div class="dada-quota-row">
-						<span>{isKeyMode ? "可用余额" : "免费额度"}</span>
-						<strong>{isKeyMode ? symbol + formatAmount(remaining, 4) : remaining + " / " + limit + " 次"}</strong>
-					</div>
 				</div>
 			{:else if loading}
 				<p class="dada-loading" role="status">正在查询额度…</p>
@@ -153,7 +119,7 @@ function handleKeydown(event: KeyboardEvent) {
 
 			<form class="dada-key-form" onsubmit={handleSubmit}>
 				<label for="dada-key-input" class="dada-key-label">
-					{isKeyMode ? "更换专属密钥" : "输入专属密钥"}
+					{accessKey ? "更换专属密钥" : "输入专属密钥"}
 				</label>
 				<div class="dada-key-input-row">
 					<input
@@ -173,7 +139,7 @@ function handleKeydown(event: KeyboardEvent) {
 						class="dada-btn-primary"
 						disabled={loading}
 					>
-						{loading && keyInput.trim() ? "校验中…" : "验证启用"}
+						{loading && keyInput.trim() ? "启用中…" : "启用"}
 					</button>
 				</div>
 				{#if inputError}
@@ -286,9 +252,7 @@ function handleKeydown(event: KeyboardEvent) {
 		font-size: .92rem;
 	}
 	.dada-quota-row strong { font-weight: 550; }
-	.dada-quota-value { font-weight: 550; }
-	.dada-quota-ring { width: 1.5em; height: 1.5em; }
-	.dada-quota-ring circle { transition: stroke-dashoffset .25s ease; }
+	.dada-quota-value { --quota-size: 24px; font-weight: 550; }
 
 	.dada-key-form {
 		display: grid;

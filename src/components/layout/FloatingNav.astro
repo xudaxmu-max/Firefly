@@ -32,18 +32,18 @@ const activeMore = extra.some((link) => current(link.url));
 					aria-label={link.name}
 					aria-current={current(link.url) ? "location" : undefined}
 				>
-					<Icon name={link.icon!} />
+					<Icon is:inline name={link.icon!} />
 					<span class="fold" data-label={link.name}>{link.name}</span>
 				</a>
 			))
 		}
 		<details id="home-menu" class:list={{ "mobile-only": extra.length === 0 && !(backgroundWallpaper.playerEnable && backgroundWallpaper.mode !== "none") }}>
 			<summary class:list={[{ selected: activeMore }]}>
-				<Icon name="material-symbols:apps" /><span class="wide">更多</span><span
+				<Icon is:inline name="material-symbols:apps" /><span class="wide">更多</span><span
 					class="small"
 				>
 					菜单
-				</span><Icon name="material-symbols:keyboard-arrow-down" />
+				</span><Icon is:inline name="material-symbols:keyboard-arrow-down" />
 			</summary>
 			<div class="menu-list">
 				{
@@ -53,7 +53,7 @@ const activeMore = extra.some((link) => current(link.url));
 							href={link.url}
 							aria-current={current(link.url) ? "location" : undefined}
 						>
-							{link.name}
+							<Icon is:inline name={link.icon!} />{link.name}
 						</a>
 					))
 				}
@@ -317,6 +317,7 @@ const activeMore = extra.some((link) => current(link.url));
 			right: 50%;
 			transform: translateX(50%);
 		}
+		.menu-list a.small { display:flex; gap:.65rem; align-items:center; }
 		.brand {
 			padding: 0 12px 0 6px;
 		}
@@ -343,6 +344,8 @@ const activeMore = extra.some((link) => current(link.url));
 		.brand-name, summary svg:last-child { display: none; }
 	}
 	@media (min-width: 941px) {
-		#home-menu.mobile-only { display: none; }
+		/* Keep the capsule on the same viewport axis with or without a scrollbar. */
+        .home-nav { width: calc(100vw - 2 * var(--nav-inset)); }
+        #home-menu.mobile-only { display: none; }
 	}
 </style>

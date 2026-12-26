@@ -9,15 +9,11 @@ import I18nKey from "@/i18n/i18nKey";
 import { i18n } from "@/i18n/translation";
 import MainGridLayout from "@/layouts/MainGridLayout.astro";
 import type { StandardizedAnime } from "@/types/anime";
-import { formatDateI18nWithTime } from "@/utils/date-utils";
 
 // 检查页面是否启用
 if (!siteConfig.pages.anime) {
 	return Astro.redirect("/404/");
 }
-
-// 获取构建时间
-const buildTime = formatDateI18nWithTime(new Date());
 
 // 追番配置
 const animeConfig = siteConfig.anime;
@@ -270,99 +266,68 @@ const sorts = [
 	["date-desc", i18n(I18nKey.animeDateDesc)],
 	["date-asc", i18n(I18nKey.animeDateAsc)],
 ];
-function average(list: StandardizedAnime[]) {
-	const rated = list.filter((item) => item.rating > 0);
-	return rated.length
-		? (
-				rated.reduce((total, item) => total + item.rating, 0) / rated.length
-			).toFixed(1)
-		: "";
-}
-const summaries = [
-	[i18n(I18nKey.animeBilibiliAvg), average(bilibili)],
-	[i18n(I18nKey.animeTmdbAvg), average(tmdb)],
-].filter(([, score]) => score);
 ---
 
 <MainGridLayout title="番剧" description={i18n(I18nKey.animeSubtitle)}>
 	<section data-anime-shelf aria-label="番剧">
-		<JournalShelf heading="番剧" headingTag="h1" entriesId="anime-results">
+		<JournalShelf heading="番剧" headingTag="h1" showCount={false} entriesId="anime-results">
 			<div slot="controls" class="filters" hidden={!items.length}>
 				<label class="search">
 					<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="7" /><path d="m16 16 5 5"/></svg>
 					<input type="search" placeholder="搜索片名" aria-label="搜索片名" autocomplete="off" />
 				</label>
-				<select data-anime-category aria-label="类型">
-					<option value="">全部类型</option>
-					{categories.map((label) => <option value={label}>{label}</option>)}
-				</select>
-				<select data-anime-sort aria-label="排序">
-					{sorts.map(([value, label]) => <option {value}>{label}</option>)}
-				</select>
+				<label class="choice">
+                    <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6h18M6 12h12M10 18h4"/></svg>
+                    <select data-anime-category aria-label="类型">
+                        <option value="">全部类型</option>
+                        {categories.map((label) => <option value={label}>{label}</option>)}
+                    </select>
+                </label>
+                <label class="choice">
+                    <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M7 20V4l-4 4m14-4v16l4-4"/></svg>
+                    <select data-anime-sort aria-label="排序">
+                        {sorts.map(([value, label]) => <option {value}>{label}</option>)}
+                    </select>
+                </label>
 			</div>
 			<AnimeGrid client:load {items} {isConfigured} />
-			{items.length > 0 && (
-				<div class="sources">
-					{summaries.map(([label, score]) => <span>{label} {score}</span>)}
-					<span>页面生成于 {buildTime}</span>
-				</div>
-			)}
 		</JournalShelf>
 	</section>
 </MainGridLayout>
 
 <style>
-	[data-anime-shelf] { min-height: calc(100svh - 20rem); }
-	.filters, .search, .sources { display: flex; align-items: center; }
-	.filters[hidden] { display: none; }
-	.filters { gap: .5rem; min-width: 0; }
-	.search, select {
-		background: var(--rail);
-		color: inherit;
-		border: 1px solid var(--edge);
-		height: 2.65rem;
-		border-radius: 2rem;
-		font-size: .88rem;
-		padding-inline: 1rem;
-	}
-	.search { gap: .5rem; min-width: 0; width: clamp(10rem, 16vw, 17rem); }
-	.search svg {
-		width: 1rem; flex: none; stroke: var(--sub);
-		fill: none; stroke-width: 1.8; stroke-linecap: round;
-	}
-	.search input[type="search"] {
-		background: transparent;
-		color: inherit;
-		font: inherit;
-		width: 100%;
-		min-width: 0;
-		border: none;
-		padding: 0;
-		outline: none !important;
-	}
-	.search:focus-within { outline: 2px solid currentColor; outline-offset: 2px; }
-	.search input::placeholder { color: var(--sub); }
-	select { cursor: pointer; padding-right: .55rem; }
-	select option { background: var(--rail); }
-	.sources {
-		color: var(--sub);
-		font-size: .76rem;
-		font-variant-numeric: tabular-nums;
-		gap: .3rem 1.25rem;
-		flex-wrap: wrap;
-		margin-top: 1.6rem;
-	}
-	.sources span:last-child { margin-left: auto; }
-	@media (max-width: 54rem) {
-		[data-anime-shelf] :global(.toolbar) { flex-wrap: wrap; }
-		.filters { width: 100%; margin-top: .6rem; gap: .4rem; }
-		.search { flex: 1; }
-		.search, select { padding-inline: .65rem; height: 2.5rem; font-size: .8rem; }
-		.sources span:last-child { margin-left: 0; }
-	}
-	@media (max-width: 25rem) {
-		.filters { flex-wrap: wrap; }
-		.search { flex-basis: 100%; }
-		select { flex: 1; }
-	}
+ [data-anime-shelf] { min-height: calc(100svh - 20rem); }
+ [data-anime-shelf] :global(.toolbar h1) {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden;}
+ .filters,.search,.choice {display:flex;align-items:center;min-width:0;}
+ .filters {width:100%; gap:.6rem;}
+ .filters[hidden]{display:none;}
+ .search,.choice {height:2.65rem;background:var(--rail);color:inherit;border-radius:2rem;border:1px solid var(--edge);font-size:.88rem;}
+ .search {margin-right:auto;flex:1;max-width:23rem;gap:.6rem;padding:0 1rem;}
+ .filters svg {width:1.12rem;flex:none;stroke:var(--sub);fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;}
+ .choice {position:relative;}
+ .choice svg {position:absolute;left:.96rem;pointer-events:none;}
+ .choice::after {content:"";width:.45rem;height:.45rem;position:absolute;right:1.12rem;top:40%;border:solid var(--sub);border-width:0 1.5px 1.5px 0;transform:rotate(45deg);pointer-events:none;}
+ .filters select,.search input[type=search] {width:100%;min-width:0;border:0;background:transparent;color:inherit;font:inherit;outline:none!important;}
+ .filters select {appearance:none;cursor:pointer;height:100%;padding:0 2.25rem 0 2.6rem;border-radius:inherit;}
+ .search input[type=search] {padding:0;}
+ .choice:hover,.search:hover {border-color:var(--inactive);}
+ .choice:focus-within,.search:focus-within {outline:2px solid currentColor;outline-offset:2px;}
+ .search input::placeholder {color:var(--sub);}
+ option {background:var(--rail);color:inherit;}
+ @supports (appearance:base-select) {
+  .filters select,.filters select::picker(select) {appearance:base-select}
+  .filters select {align-items:center;min-width:8.9rem;}
+  .filters select::picker-icon {display:none;}
+  .filters select::picker(select) {margin-block:.4rem;background:var(--rail);color:inherit;border:1px solid var(--edge);border-radius:1.1rem;padding:.35rem;box-shadow:0 10px 35px #0004;}
+  option {padding:.65rem .8rem;border-radius:.8rem;font-size:.88rem;cursor:pointer;}
+  option:hover,option:focus,option:checked {background:var(--active);}
+ }
+ @media(max-width:40rem){
+  .filters {display:grid;grid-template-columns:1fr 1fr;gap:.5rem;}
+  .search {grid-column:1/-1;width:100%;max-width:none;font-size:1rem;}
+  .filters select {min-width:0;padding-inline:2.3rem 1.7rem;}
+  .choice {font-size:.83rem;}
+  .choice::after {right:.85rem;}
+  .choice svg {left:.8rem;}
+ }
 </style>

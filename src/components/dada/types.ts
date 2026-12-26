@@ -6,6 +6,7 @@ export interface DadaMessage {
 	content: string;
 	reasoning?: string;
 	images?: string[];
+	attachments?: import("./attachments").Attachment[];
 	model?: string;
 	createdAt: number;
 	error?: string;

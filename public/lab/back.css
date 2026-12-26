@@ -1,4 +1,4 @@
-.back {
+:is(.back:where([aria-label="返回实验室"]), .lab-return) {
 	position: absolute;
 	top: max(1rem, env(safe-area-inset-top));
 	left: max(1rem, env(safe-area-inset-left));
@@ -17,7 +17,7 @@
 		sans-serif;
 	text-decoration: none;
 }
-.back::before {
+:is(.back:where([aria-label="返回实验室"]), .lab-return)::before {
 	content: "";
 	width: 0.45rem;
 	height: 0.45rem;
@@ -25,8 +25,19 @@
 	border-width: 0 0 2px 2px;
 	transform: rotate(45deg);
 }
-.back:hover,
-.back:focus-visible {
+:is(.back:where([aria-label="返回实验室"]), .lab-return):hover,
+:is(.back:where([aria-label="返回实验室"]), .lab-return):focus-visible {
 	background: #333144;
 	border-color: #ffffff88;
 }
+
+a.lab-return {
+    position: static;
+    flex: none;
+    box-sizing: border-box;
+    min-height: 42px;
+    justify-content: center;
+    white-space: nowrap;
+    transition: background .18s, border-color .18s;
+}
+a.lab-return:focus-visible {outline:2px solid #ffe076;outline-offset:3px}

@@ -9,7 +9,7 @@ export const labConfig = [
 		title: "MP4 转 MP3",
 		kind: "工具",
 		href: "/lab/mp4-to-mp3/",
-		cover: "/lab/mp4-to-mp3/cover.svg",
+		cover: "/lab/mp4-to-mp3/cover.png",
 	},
 	{
 		title: "小鸭摘星",

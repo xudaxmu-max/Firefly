@@ -1,6 +1,7 @@
 <script lang="ts">
-import { onMount, type Snippet, tick } from "svelte";
+import { onMount, tick } from "svelte";
 import { fetchBalance, streamChat } from "./api";
+import { type Attachment, fileTypes, readAttachment } from "./attachments";
 import {
 	DEFAULT_FREE_DAILY_LIMIT,
 	FALLBACK_MODELS,
@@ -10,6 +11,8 @@ import { inlineResults } from "./inlinePreview";
 import KeyQuotaModal from "./KeyQuotaModal.svelte";
 import ModelPicker from "./ModelPicker.svelte";
 import { preloadKatex, renderCodeBlock, renderMarkdown } from "./markdown";
+import QuotaRing from "./QuotaRing.svelte";
+import { quotaView } from "./quota";
 import {
 	createEmptySession,
 	createId,
@@ -33,8 +36,6 @@ import type {
 	DadaSession,
 	ReasoningEffort,
 } from "./types";
-
-let { children }: { children?: Snippet } = $props();
 
 let sessions = $state<DadaSession[]>([]);
 let activeSessionId = $state("");
@@ -110,35 +111,14 @@ const activeSession = $derived(
 const activeMessages = $derived(activeSession?.messages ?? []);
 const isEmptyConversation = $derived(activeMessages.length === 0);
 
-const quotaSummary = $derived.by(() => {
-	if (accessKey && balance?.mode === "key" && balance?.valid) {
-		const rem = Math.max(0, balance.remainingUsd ?? balance.remainingCny ?? 0);
-		const symbol = balance.remainingUsd !== undefined ? "$" : "¥";
-		return {
-			badge: `${symbol}${rem.toFixed(4).replace(/(\.\d{2})\d*?0+$/, "$1")}`,
-			label: `余额 ${symbol}${rem.toFixed(4).replace(/(\.\d{2})\d*?0+$/, "$1")}`,
-			modeText: "专属密钥",
-			isKey: true,
-		};
-	}
-	if (
-		!balance ||
-		balance.error ||
-		balance.unconfigured ||
-		(accessKey && !balance.valid)
-	) {
-		const text = balanceLoading ? "查询中…" : "额度待查询";
-		return { badge: text, label: text, modeText: "", isKey: false };
-	}
-	const limit = balance?.freeLimit ?? DEFAULT_FREE_DAILY_LIMIT;
-	const rem = balance?.freeRemaining ?? limit;
-	return {
-		badge: `免费 ${rem}/${limit}`,
-		label: `今日剩余 ${rem} 次`,
-		modeText: "公益免费",
-		isKey: false,
-	};
-});
+const quota = $derived(quotaView(balance));
+const quotaTitle = $derived(
+	quota
+		? "额度管理，" + quota.label
+		: balanceLoading
+			? "额度管理，正在查询"
+			: "额度管理，暂时无法查询",
+);
 
 function resizeTextarea() {
 	if (!textareaEl) return;
@@ -205,6 +185,7 @@ function handleAppKey(event: KeyboardEvent) {
 		event.key !== "Escape" ||
 		modalOpen ||
 		previewImage ||
+		fileDialog?.open ||
 		copyDialog?.open
 	)
 		return;
@@ -281,7 +262,7 @@ function handleClearKey() {
 
 function startNewChat() {
 	closeSearch();
-	fileError = "";
+	clearFiles();
 	if (isGenerating) stopGeneration();
 	const existingEmpty = sessions.find((s) => s.messages.length === 0);
 	if (existingEmpty) {
@@ -304,8 +285,11 @@ function startNewChat() {
 
 function selectSession(id: string) {
 	closeSearch();
-	fileError = "";
 	if (editingSessionId === id) return;
+	if (id !== activeSessionId) {
+		clearFiles();
+		inputText = "";
+	}
 	if (isGenerating && id !== activeSessionId) stopGeneration();
 	activeSessionId = id;
 	saveActiveSessionId(id);
@@ -359,6 +343,10 @@ function requestDelete(id: string, event: MouseEvent) {
 		stopGeneration();
 	}
 
+	if (activeSessionId === id) {
+		clearFiles();
+		inputText = "";
+	}
 	const nextList = sessions.filter((s) => s.id !== id);
 	if (nextList.length === 0) {
 		const fresh = createEmptySession(selectedModel);
@@ -400,66 +388,99 @@ function stopGeneration() {
 	saveSessions(sessions);
 }
 
-async function previewFile(file: File) {
-	const sessionId = activeSessionId;
-	const py = /\.py$/i.test(file.name);
-	if (!py && !/\.html?$/i.test(file.name)) {
-		fileError = "仅支持 .py、.html 和 .htm 文件";
+let attachments = $state<Attachment[]>([]);
+let reading = $state(false);
+let batch = 0;
+let fileDialog: HTMLDialogElement;
+let previewText = $state<Attachment | null>(null);
+const fileWarning = $derived(
+	attachments.some((f) => f.image) &&
+		(isImageModelSelected || !selectedModel.startsWith("gpt-"))
+		? "查看图片请先切换到 GPT 对话模型。"
+		: "",
+);
+
+function clearFiles() {
+	batch++;
+	attachments = [];
+	reading = false;
+	fileError = "";
+}
+
+async function addFiles(files: File[]) {
+	if (isGenerating || reading || !files.length) return;
+	if (files.length + attachments.length > 4) {
+		fileError = "每条消息最多添加 4 个附件";
 		return;
 	}
-	if (file.size > 100000 || isGenerating) {
-		fileError = isGenerating
-			? "请等当前回复完成后再拖入文件"
-			: "文件大小请控制在 100 KB 以内";
-		return;
-	}
-	try {
-		const content = await file.text();
-		if (!content.trim()) {
-			fileError = "文件内容为空";
-			return;
+	const turn = ++batch;
+	reading = true;
+	fileError = "";
+	const errors: string[] = [];
+	for (const file of files) {
+		try {
+			const item = await readAttachment(file);
+			if (turn !== batch) return;
+			if (
+				attachments.reduce(
+					(sum, f) => sum + (f.text?.length || 0),
+					item.text?.length || 0,
+				) > 15000
+			)
+				throw Error("附件文字合计不能超过 15000 字");
+			attachments = [...attachments, item];
+		} catch (err) {
+			if (turn !== batch) return;
+			errors.push(
+				file.name.slice(-35) +
+					" · " +
+					(err instanceof Error && err.name === "Error"
+						? err.message
+						: "无法读取，请另存后再试"),
+			);
 		}
-		if (sessionId !== activeSessionId) return;
-		const now = Date.now();
-		const msg: DadaMessage = {
-			id: createId("local"),
-			role: "assistant",
-			content,
-			createdAt: now,
-			localFile: { name: file.name, language: py ? "python" : "html" },
-		};
-		sessions = sortSessions(
-			sessions.map((s) =>
-				s.id === sessionId
-					? {
-							...s,
-							title: s.messages.length ? s.title : file.name,
-							updatedAt: now,
-							messages: [...s.messages, msg],
-						}
-					: s,
-			),
-		);
-		fileError = "";
-		saveSessions(sessions);
-		await tick();
-		scrollToBottom(true);
-	} catch {
-		fileError = "无法读取文件，请使用 UTF-8 文本文件";
 	}
+	fileError = errors.join("  ");
+	reading = false;
 }
 
 function handleFileDrop(event: DragEvent) {
 	if (!event.dataTransfer?.types.includes("Files")) return;
 	event.preventDefault();
-	const file = event.dataTransfer.files[0];
-	if (event.type === "drop" && file) void previewFile(file);
+	if (event.type === "drop")
+		void addFiles(Array.from(event.dataTransfer.files));
 }
 
 async function sendPrompt(overrideText?: string) {
-	const text = (overrideText !== undefined ? overrideText : inputText).trim();
-	if (!text || isGenerating) return;
-
+	const files = attachments;
+	const text =
+		(overrideText ?? inputText).trim() ||
+		(files.length ? "请分析这些附件。" : "");
+	if (!text || isGenerating || reading || fileWarning) return;
+	const payloadText = [
+		text,
+		...files
+			.filter((f) => f.text)
+			.map(
+				(f) =>
+					"【附件 " +
+					JSON.stringify(f.name) +
+					"】\n" +
+					f.text +
+					"\n【附件结束】",
+			),
+	].join("\n\n");
+	if (
+		files.length &&
+		payloadText.length > (isImageModelSelected ? 4000 : 16000)
+	) {
+		fileError = isImageModelSelected
+			? "生图提示和附件文字合计限 4000 字，请精简后重试。"
+			: "消息与附件合计过长，请精简后重试。";
+		return;
+	}
+	const pictures = files.flatMap((f) => (f.image ? [f.image] : []));
+	clearFiles();
 	if (overrideText === undefined) {
 		inputText = "";
 	}
@@ -478,6 +499,7 @@ async function sendPrompt(overrideText?: string) {
 		id: createId("u"),
 		role: "user",
 		content: text,
+		attachments: files.length ? files : undefined,
 		createdAt: now,
 	};
 	const assistantMsgId = createId("a");
@@ -526,8 +548,16 @@ async function sendPrompt(overrideText?: string) {
 			)
 			.map((m) => ({
 				role: m.role,
-				content: m.content,
-			})) ?? [];
+				content: m.id === userMsg.id ? payloadText : m.content,
+				pictures: m.id === userMsg.id && pictures.length ? pictures : undefined,
+			}))
+			.slice(-20) ?? [];
+	// Include file contents only in the message where the user attached them.
+	if (files.length) {
+		let size = historyPayload.reduce((n, m) => n + m.content.length, 0);
+		while (size > 16000 && historyPayload.length > 1)
+			size -= historyPayload.shift()?.content.length ?? 0;
+	}
 
 	const controller = new AbortController();
 	activeAbort = controller;
@@ -538,6 +568,8 @@ async function sendPrompt(overrideText?: string) {
 	let accImages: string[] = [];
 
 	const patchAssistant = (patch: Partial<DadaMessage>) => {
+		// The placeholder is created with the question. Record delivery when the reply ends.
+		if (patch.streaming === false) patch.createdAt = Date.now();
 		sessions = sessions.map((s) =>
 			s.id === targetSessionId
 				? {
@@ -698,16 +730,16 @@ async function handleMessagesClick(event: MouseEvent) {
 		?.querySelector(".dada-code")?.textContent;
 	if (!rawCode) return;
 	clearTimeout(codeTimers.get(copyBtn));
-	copyBtn.textContent = "复制";
+	copyBtn.setAttribute("aria-label", "复制代码");
 	copyBtn.classList.remove("dada-copied");
 	const ok = await copyText(rawCode);
 	if (ok) {
-		copyBtn.textContent = "已复制 ✓";
+		copyBtn.setAttribute("aria-label", "复制成功");
 		copyBtn.classList.add("dada-copied");
 		codeTimers.set(
 			copyBtn,
 			setTimeout(() => {
-				copyBtn.textContent = "复制";
+				copyBtn.setAttribute("aria-label", "复制代码");
 				copyBtn.classList.remove("dada-copied");
 				codeTimers.delete(copyBtn);
 			}, 1800),
@@ -773,7 +805,46 @@ onMount(() => {
 		clearTimeout(messageTimer);
 	};
 });
+function sentTime(at: number) {
+	if (!Number.isFinite(at)) return null;
+	const date = new Date(at);
+	if (!Number.isFinite(date.getTime())) return null;
+	const pad = (n: number) => String(n).padStart(2, "0");
+	return {
+		iso: date.toISOString(),
+		full: date.toLocaleString("zh-CN", { hour12: false }),
+		short: pad(date.getHours()) + ":" + pad(date.getMinutes()),
+	};
+}
 </script>
+
+{#snippet messageTime(msg:DadaMessage)}
+	{@const stamp=sentTime(msg.createdAt)}
+	{#if stamp}
+		<time datetime={stamp.iso} title={stamp.full}>{stamp.short}</time>
+	{/if}
+{/snippet}
+
+{#snippet copyControl(msg:DadaMessage)}
+	{@const label=msg.role==="user"?"复制消息":"复制整条回复"}
+	<button
+		type="button"
+		class="dada-msg-action-btn"
+		title={label}
+		aria-label={copiedMsgId===msg.id?"复制成功":label}
+		aria-live="polite"
+		onclick={() => void copyMessage(msg)}
+	>
+		<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
+			{#if copiedMsgId === msg.id}
+				<path d="M5 12l5 5L20 7" />
+			{:else}
+				<rect x="9" y="9" width="13" height="13" rx="3" />
+				<path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+			{/if}
+		</svg>
+	</button>
+{/snippet}
 
 {#snippet icon(name: string)}
 	<svg class="dada-glyph" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
@@ -793,10 +864,6 @@ onMount(() => {
 			<path d="m6.5 9 5.5 5.5L17.5 9"/>
 		{:else if name === "plus"}
 			<path d="M12 4v16M4 12h16"/>
-		{:else if name === "key"}
-			<circle cx="8" cy="15.5" r="4.5"/><path d="m11.2 12.3 9-9M17.5 6l3.5 3.5M14.5 9l2.5 2.5"/>
-		{:else if name === "settings"}
-			<path d="M3 7h3m5 0h10M3 17h10m5 0h3"/><circle cx="8.5" cy="7" r="2.5"/><circle cx="15.5" cy="17" r="2.5"/>
 		{:else if name === "download"}
 			<path d="M12 3v12m-5-5 5 5 5-5M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/>
 		{:else if name === "file"}
@@ -939,16 +1006,6 @@ onMount(() => {
 				{/each}
 			</nav>
 
-			<div class="dada-sidebar-footer">
-				<button type="button" class="dada-quota-card" onclick={openQuota}>
-					<span class="dada-quota-icon">{@render icon("key")}</span>
-					<span class="dada-quota-meta">
-						<span>密钥与额度</span>
-						<span class="dada-quota-sub">{quotaSummary.label}</span>
-					</span>
-					{@render icon("settings")}
-				</button>
-			</div>
 		</div>
 	</aside>
 
@@ -958,15 +1015,11 @@ onMount(() => {
 				{@render icon("sidebar")}
 			</button>
 			<span class="dada-topbar-title">哒哒</span>
-			<button type="button" class="dada-topbar-quota" onclick={openQuota}>
-				{quotaSummary.badge}
-			</button>
 			<button type="button" class="dada-icon-btn dada-topbar-new" title="新聊天" aria-label="开始新聊天" onclick={startNewChat}>
 				{@render icon("new")}
 			</button>
 		</div>
 
-		<div class="dada-site-nav">{@render children?.()}</div>
 		{#if isEmptyConversation}
 			<div class="dada-empty-stage">
 				<div class="dada-empty-inner">
@@ -998,6 +1051,7 @@ onMount(() => {
 					{#each activeMessages as msg (msg.id)}
 						{#if msg.role === "user"}
 							<div class="dada-msg-row dada-msg-user">
+                                {#if msg.attachments?.length}{@render attachmentList(msg.attachments,false)}{/if}
 								{#if /\x60{3}(?:py|python3?|html?)\s*\n/i.test(msg.content)}
 									<div class="dada-markdown dada-user-code" use:inlineResults={true}>
 										{@html renderMsg(msg.content, renderedTick)}
@@ -1005,6 +1059,10 @@ onMount(() => {
 								{:else}
 									<div class="dada-user-bubble">{msg.content}</div>
 								{/if}
+								<div class="dada-msg-actions">
+									{@render messageTime(msg)}
+									{@render copyControl(msg)}
+								</div>
 							</div>
 						{:else}
 							<article class="dada-msg-row dada-msg-assistant">
@@ -1073,28 +1131,10 @@ onMount(() => {
 										</div>
 									{/if}
 
-									{#if !msg.streaming && msg.content}
+									{#if !msg.streaming}
 										<div class="dada-msg-actions">
-											<button
-												type="button"
-												class="dada-msg-action-btn"
-												title="复制整条回复" aria-label="复制整条回复"
-												aria-live="polite"
-												onclick={() => void copyMessage(msg)}
-											>
-												{#if copiedMsgId === msg.id}
-													<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-														<path d="M5 12l5 5L20 7" />
-													</svg>
-													<span>已复制</span>
-												{:else}
-													<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-														<rect x="9" y="9" width="13" height="13" rx="2" />
-														<path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
-													</svg>
-
-												{/if}
-											</button>
+											{#if msg.content}{@render copyControl(msg)}{/if}
+											{@render messageTime(msg)}
 											{#if msg.model && !msg.localFile}
 												<span class="dada-assistant-model">{currentModelLabel(msg.model)}</span>
 											{/if}
@@ -1132,7 +1172,11 @@ onMount(() => {
 		onClearKey={handleClearKey}
 	/>
 
-	<dialog class="dada-copy-dialog" bind:this={copyDialog} aria-labelledby="dada-copy-title" onclose={() => { copyArea.value = ""; }}>
+	<dialog bind:this={fileDialog} class="file-review" aria-labelledby="file-title" onclose={()=>{previewText=null}}>
+  <form method="dialog"><strong id="file-title">{previewText?.name}</strong><button type="submit">关闭</button></form>
+  <pre>{previewText?.text}</pre>
+ </dialog>
+ <dialog class="dada-copy-dialog" bind:this={copyDialog} aria-labelledby="dada-copy-title" onclose={() => { copyArea.value = ""; }}>
 		<form method="dialog">
 			<strong id="dada-copy-title">手动复制</strong>
 			<button aria-label="关闭">关闭</button>
@@ -1183,8 +1227,32 @@ onMount(() => {
 	ondrop={handleFileDrop}
 />
 
+{#snippet attachmentList(list:Attachment[],editing:boolean)}
+ <div class="attachment-list" class:sent={!editing}>
+ {#each list as file,i}
+  <div class="attachment-chip" class:photo={!!file.image}>
+   <button class="attachment-open" type="button" title={file.name} aria-label={"预览 "+file.name} onclick={()=>{
+     if(file.image){previewImage=file.image;}
+     else{previewText=file;fileDialog.showModal();}
+   }}>
+    {#if file.image}
+     <img alt={file.name} src={file.image} />
+    {:else}
+     {@render icon("file")}
+     <span><strong>{file.name}</strong><small>{file.text?.length} 字</small></span>
+    {/if}
+   </button>
+   {#if editing}
+    <button class="attachment-remove" type="button" aria-label={"移除 "+file.name} onclick={()=>{attachments=attachments.filter((_,n)=>n!==i);fileError=""}}>×</button>
+   {/if}
+  </div>
+ {/each}
+ </div>
+{/snippet}
+
 {#snippet composerBox()}
 	<div class="dada-composer-card">
+        {#if attachments.length}{@render attachmentList(attachments,true)}{/if}
 		<textarea
 			bind:this={textareaEl}
 			bind:value={inputText}
@@ -1196,27 +1264,27 @@ onMount(() => {
 			aria-label="输入消息"
 			oninput={() => { fileError = ""; resizeTextarea(); }}
 			onpaste={(event) => {
-				const file = event.clipboardData?.files[0];
-				if (file && /\.(py|html?)$/i.test(file.name)) {
-					event.preventDefault();
-					void previewFile(file);
-				}
+				const files = event.clipboardData?.files;
+                if(files?.length){event.preventDefault();void addFiles(Array.from(files));}
 			}}
 			onkeydown={handleComposerKeydown}
 		></textarea>
 
 		<div class="dada-composer-bar">
-			<input hidden type="file" accept=".py,.html,.htm" bind:this={filePicker}
-				onchange={() => {
-					const file = filePicker.files?.[0];
-					filePicker.value = "";
-					if (file) void previewFile(file);
-				}}
-			/>
-			<button class="dada-icon-btn dada-attach" type="button" aria-label="选择 Python 或 HTML 文件在本地预览" title="本地预览 Python 或 HTML 文件" disabled={isGenerating} onclick={() => filePicker.click()}>
-				{@render icon("plus")}
-			</button>
-			<ModelPicker {models} selected={selectedModel} defaultId={balance?.defaultModel ?? models[0]?.id} {effort} onSelect={handleModelChange} onEffort={(v)=>{preferences[selectedModel]=v}} />
+			<input hidden type="file" multiple accept={fileTypes} bind:this={filePicker}
+                onchange={() => {
+                    const files = Array.from(filePicker.files??[]);
+                    filePicker.value = "";
+                    void addFiles(files);
+                }}
+            />
+            <button class="dada-icon-btn dada-attach" type="button" aria-label="添加附件" title="添加文本、图片、PPT 或 Word 文档" disabled={isGenerating||reading} onclick={() => filePicker.click()}>
+                {@render icon("plus")}
+            </button>
+            <button type="button" class="dada-icon-btn dada-quota-trigger" title={quotaTitle} aria-label={quotaTitle} onclick={openQuota}>
+                <QuotaRing percent={quota?.percent ?? null} />
+            </button>
+            <ModelPicker {models} selected={selectedModel} defaultId={balance?.defaultModel ?? models[0]?.id} {effort} onSelect={handleModelChange} onEffort={(v)=>{preferences[selectedModel]=v}} />
 			{#if isGenerating}
 				<button
 					type="button"
@@ -1235,7 +1303,7 @@ onMount(() => {
 					class="dada-send-btn"
 					title="发送消息"
 					aria-label="发送消息"
-					disabled={!inputText.trim()}
+					disabled={reading || !!fileWarning || (!inputText.trim()&&!attachments.length)}
 					onclick={() => void sendPrompt()}
 				>
 					<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
@@ -1245,8 +1313,10 @@ onMount(() => {
 			{/if}
 		</div>
 	</div>
-	{#if fileError || balance?.unconfigured}
-		<p role="alert" class="dada-composer-alert">{fileError || "模型服务尚未配置，暂时只能本地预览。"}</p>
+	{#if reading}
+   <p role="status" class="dada-composer-alert">正在读取附件…</p>
+    {:else if fileError || fileWarning || balance?.unconfigured}
+		<p role="alert" class="dada-composer-alert">{fileError || fileWarning || "模型服务暂不可用。"}</p>
 	{/if}
 {/snippet}
 
@@ -1286,7 +1356,7 @@ onMount(() => {
 		height: 2.2em;
 		border-radius: .6em;
 	}
-	.dada-icon-btn:hover, .dada-mini-btn:hover, .dada-nav-btn:hover, .dada-quota-card:hover {
+	.dada-icon-btn:hover, .dada-mini-btn:hover, .dada-nav-btn:hover {
 		background: rgb(255 255 255 / 6%);
 	}
 
@@ -1305,7 +1375,7 @@ onMount(() => {
 		height: 100%;
 		padding: max(.55em, env(safe-area-inset-top)) 0 max(.55em, env(safe-area-inset-bottom));
 	}
-	.dada-sidebar-top, .dada-brand, .dada-nav-btn, .dada-quota-card, .dada-search {
+	.dada-sidebar-top, .dada-brand, .dada-nav-btn, .dada-search {
 		display: flex;
 		align-items: center;
 		gap: .68em;
@@ -1322,84 +1392,8 @@ onMount(() => {
 		font-size: 1.08em;
 	}
 	.dada-brand svg { width: 1.3em; height: 1.3em; }
-	.dada-tools, .dada-sidebar-footer { padding: 0 .58em; }
-	.dada-nav-btn, .dada-search, .dada-quota-card, .dada-history-item {
-		width: 100%;
-		min-height: 2.45em;
-		border-radius: .7em;
-		text-align: left;
-	}
-	.dada-nav-btn, .dada-search, .dada-quota-card { padding: .18em .64em; }
-	.dada-search { background: #303136; padding-right: .1em; }
-	.dada-search input, .dada-rename-input {
-		width: 100%;
-		min-width: 0;
-		background: transparent;
-		outline: none;
-		color: white;
-	}
-	.dada-history-label { color: #97989d; font-weight: 500; padding: 1.55em 1.2em .6em; }
-	.dada-history-list {
-		flex: 1;
-		min-height: 0;
-		overflow-y: auto;
-		overscroll-behavior: contain;
-		padding: 0 .58em;
-	}
-	.dada-history-empty { margin: .4em .8em; color: var(--dada-text-dim); font-size: .9em; }
-	.dada-history-item {
-		position: relative;
-		display: flex;
-		align-items: center;
-		margin-bottom: 1px;
-		min-height: 2.32em;
-	}
-	.dada-history-item:hover, .dada-history-item:focus-within { background: #27282c; }
-	.dada-history-item.dada-history-active { background: #2d2e33; color: white; }
-	.dada-history-main, .dada-rename-input {
-		min-width: 0;
-		min-height: 2.32em;
-		width: 100%;
-		padding: .28em .64em;
-		text-align: left;
-		border-radius: inherit;
-	}
-	.dada-history-title, .dada-quota-sub {
-		display: block;
-		white-space: nowrap;
-		overflow: hidden;
-		text-overflow: ellipsis;
-	}
-	.dada-history-actions {
-		display: none;
-		flex: none;
-		padding-right: .25em;
-	}
-	.dada-history-item:hover .dada-history-actions,
-	.dada-history-item:focus-within .dada-history-actions { display: flex; }
-	.dada-mini-btn { width: 1.9em; height: 1.9em; color: #b4b5ba; }
-	.dada-mini-btn svg { width: .98em; height: .98em; }
-	.dada-mini-danger { color: #ffaaaa; width: auto; padding: 0 .22em; }
-	.dada-confirm-text { font-size: .82em; }
-	.dada-sidebar-footer {
-		margin-top: .5em;
-		padding-top: .4em;
-		border-top: 1px solid rgb(255 255 255 / 5%);
-	}
-	.dada-quota-card { margin-top: .25em; padding-block: .44em; gap: .58em; }
-	.dada-quota-meta { min-width: 0; flex: 1; font-size: .93em; color: #ededee; }
-	.dada-quota-sub { font-size: .83em; color: #a6a7ac; }
-	.dada-quota-icon {
-		width: 1.65em;
-		height: 1.65em;
-		border-radius: 50%;
-		display: grid;
-		place-items: center;
-		background: #f5ab3e;
-		color: #41280e;
-	}
-	.dada-quota-icon :global(svg) { width: 1em; height: 1em; }
-	.dada-topbar, .dada-drawer-backdrop { display: none; }
+	.dada-tools, /* Reserve one header row. The site navigation stays outside the chat grid. */
+	.dada-drawer-backdrop { display: none; }
 	.dada-main {
 		min-width: 0;
 		height: 100%;
@@ -1407,17 +1401,25 @@ onMount(() => {
 		flex: 1;
 		flex-direction: column;
 	}
-	.dada-sidebar-collapsed .dada-topbar { display: flex; }
 	.dada-topbar {
+		display: flex;
 		align-items: center;
 		flex: none;
 		gap: .5em;
-		padding: max(.55em, env(safe-area-inset-top)) .85em .55em;
+		padding: max(clamp(12px, 1.5vw, 22px), env(safe-area-inset-top)) .85em 10px;
 	}
-	.dada-site-nav {flex:none;padding:clamp(12px,1.5vw,22px) 0 10px;}
-	@media(max-width:859px){.dada-site-nav{padding:0 0 6px;}}
+	@media (min-width: 860px) {
+		.dada-shell:not(.dada-sidebar-collapsed) .dada-topbar { visibility: hidden; }
+	}
+	@media (min-width: 941px) and (max-width: 1160px) {
+		.dada-sidebar-top { justify-content: flex-start; }
+	}
+	@media (max-width: 380px) {
+		.dada-topbar-title { display: none; }
+		.dada-topbar { gap: 0; }
+	}
 	.dada-topbar-title { font-weight: 600; font-size: 1.03em; }
-	.dada-topbar-quota { margin-left: auto; font-size: .82em; color: var(--dada-text-muted); padding: .62em; }
+	.dada-topbar-new {margin-left:auto;}
 	@media (min-width: 860px) {
 		.dada-sidebar-collapsed .dada-sidebar { display: none; }
 	}
@@ -1482,7 +1484,16 @@ onMount(() => {
 	}
 	.dada-messages-list { display: flex; flex-direction: column; gap: 2.35em; }
 	.dada-msg-row { display: flex; min-width: 0; }
-	.dada-msg-user { justify-content: flex-end; }
+	.dada-msg-user { flex-direction: column; align-items: flex-end; }
+	.dada-msg-user .dada-msg-actions { margin: 3px .35em 0 0; gap: .38em; }
+	.dada-msg-actions time {
+		color: #a4a5ac;
+		font-size: .81em;
+		font-variant-numeric: tabular-nums;
+		line-height: 1.4;
+	}
+	.dada-msg-assistant .dada-msg-actions { flex-wrap: wrap; }
+	.dada-msg-actions .dada-msg-action-btn { min-width: 34px; min-height: 34px; justify-content: center; }
 	.dada-user-bubble {
 		max-width: 70%;
 		padding: .65em 1.14em;
@@ -1748,13 +1759,20 @@ onMount(() => {
 		text-transform: lowercase;
 	}
 
+	.dada-markdown :global(.dada-code-copy svg) {width: 17px; height: 17px;}
+	.dada-markdown :global(.dada-code-copy .done),
+	.dada-markdown :global(.dada-code-copy.dada-copied .copy) { display: none; }
+	.dada-markdown :global(.dada-code-copy.dada-copied .done) { display: block; }
 	.dada-markdown :global(.dada-code-copy) {
+		display: inline-grid;
+		place-items: center;
 		border: 1px solid rgba(255, 255, 255, 0.12);
 		background: rgba(255, 255, 255, 0.06);
 		color: rgba(255, 255, 255, 0.8);
 		border-radius: 7px;
-		padding: 4px 12px;
-		min-height: 32px;
+		padding: 6px;
+		min-width: 34px;
+		min-height: 34px;
 		font-size: 0.84em;
 		touch-action: manipulation;
 		cursor: pointer;
@@ -1764,12 +1782,6 @@ onMount(() => {
 	.dada-markdown :global(.dada-code-copy:hover) {
 		background: rgba(255, 255, 255, 0.14);
 		color: #fff;
-	}
-
-	.dada-markdown :global(.dada-code-copy.dada-copied) {
-		background: rgba(134, 239, 172, 0.18);
-		border-color: rgba(134, 239, 172, 0.4);
-		color: #86efac;
 	}
 
 	.dada-markdown :global(.dada-pre) {
@@ -1893,7 +1905,7 @@ onMount(() => {
 	}
 	.dada-img-download:hover { background: #171717; }
 
-	.dada-copy-dialog {
+	:is(.dada-copy-dialog,.file-review) {
 		margin: auto;
 		width: min(92vw, 540px);
 		color: var(--dada-text);
@@ -1902,9 +1914,9 @@ onMount(() => {
 		border-radius: 18px;
 		padding: 18px;
 	}
-	.dada-copy-dialog::backdrop { background: rgba(0, 0, 0, 0.7); }
-	.dada-copy-dialog form { display: flex; justify-content: space-between; align-items: center; }
-	.dada-copy-dialog button { color: #dbeafe; cursor: pointer; padding: 6px 10px; }
+	:is(.dada-copy-dialog,.file-review)::backdrop { background: rgba(0, 0, 0, 0.7); }
+	:is(.dada-copy-dialog,.file-review) form { display: flex; justify-content: space-between; align-items: center; }
+	:is(.dada-copy-dialog,.file-review) button { color: #dbeafe; cursor: pointer; padding: 6px 10px; }
 	.dada-copy-dialog p { font-size: 0.88rem; margin: 10px 0; color: #e2e8f0; }
 	.dada-copy-dialog textarea {
 		width: 100%;
@@ -2037,7 +2049,26 @@ onMount(() => {
 		align-items: center;
 		gap: .7em;
 	}
-	.dada-attach { margin-right: auto; border-radius: 50%; }
+	.dada-attach,.dada-quota-trigger { border-radius: 50%;flex:none; }
+ .dada-quota-trigger {margin-right:auto;--quota-size:clamp(23px,1.32em,29px);}
+ .attachment-list { display:flex;gap:10px;overflow-x:auto;max-width:100%;padding:4px 6px 12px;scrollbar-width:thin; }
+ .attachment-list.sent {flex-wrap:wrap;justify-content:flex-end;}
+ .attachment-chip {position:relative;flex:none;display:flex;border-radius:14px;background:#27282b;border:1px solid #ffffff1a;overflow:hidden;}
+ .attachment-open {display:flex;align-items:center;text-align:left;gap:10px;padding:12px;color:#e9e9eb;}
+ .attachment-list:not(.sent) .attachment-chip:not(.photo) .attachment-open {padding-right:32px;}
+ .attachment-open strong {display:block;max-width:min(42vw,180px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:.88em;font-weight:500;}
+ .attachment-open small {color:#a4a7ae;font-size:.75em;}
+ .photo .attachment-open {padding:0;}
+ .photo img {width:76px;height:76px;object-fit:cover;}
+ .sent img {width:96px;height:96px;}
+ .attachment-remove {position:absolute;right:3px;top:3px;display:grid;place-items:center;width:24px;height:24px;background:#18191bd9;color:white;border-radius:50%;line-height:1;}
+ .attachment-remove:hover {background:#08090b;}
+ .attachment-open:focus-visible {outline-offset:-3px;}
+ .file-review strong {overflow-wrap:anywhere;}
+ .file-review button {flex:none;}
+ .file-review pre {max-height:56dvh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;font-size:.94rem;line-height:1.7;margin-top:12px;}
+ .dada-composer-alert {overflow-wrap:anywhere;}
+
 	.dada-send-btn {
 		flex: none;
 		display: grid;

@@ -10,11 +10,12 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>BGC-SEA · 只读监测</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="main.css?v=flow2">
+<link rel="stylesheet" href="main.css?v=night3">
 <script defer src="monitor.js?v=flow2"></script>
 <script defer src="station-art.js?v=flow2"></script>
 <script defer src="flow.js?v=flow3"></script>
-<script defer src="link.js?v=flow2"></script>
+<script defer src="link.js?v=night3"></script>
+<link rel="stylesheet" href="../back.css?v=3">
 </head>
 <body>
 <header><div class="bar"><img src="brand.jpg" width="117" height="39" alt="BGC-SEA">
@@ -51,7 +52,7 @@
 <button data-tab="3"><i data-icon="steps"></i>进度</button>
 </div></nav>
 <dialog id="settings" aria-labelledby="dialogTitle">
-<div id="labBrand" hidden><img src="brand.jpg" width="124" height="41" alt="BGC-SEA"><a href="/projects/">返回实验室</a></div>
+<div id="labBrand" hidden><img src="brand.jpg" width="124" height="41" alt="BGC-SEA"><a class="lab-return" href="/projects/" aria-label="返回实验室">实验室</a></div>
 <div class="sheetTitle"><h2 id="dialogTitle">数据来源</h2><button id="close" aria-label="关闭"><i data-icon="x"></i></button></div>
 <p id="note"></p>
 <form id="login" autocomplete="off">

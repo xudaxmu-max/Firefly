@@ -154,7 +154,11 @@ export async function fetchBalance(
 
 export interface StreamChatParams {
 	reasoningEffort?: ReasoningEffort;
-	messages: Array<{ role: "user" | "assistant"; content: string }>;
+	messages: Array<{
+		role: "user" | "assistant";
+		content: string;
+		pictures?: string[];
+	}>;
 	model: string;
 	accessKey?: string;
 	signal?: AbortSignal;

@@ -102,6 +102,10 @@ export function saveSessions(sessions: DadaSession[]): void {
 		for (let i = pruned.length - 1; i >= 0; i--) {
 			let changed = false;
 			for (const msg of pruned[i].messages) {
+				if (msg.attachments?.length) {
+					delete msg.attachments;
+					changed = true;
+				}
 				if (msg.images && msg.images.length > 0) {
 					delete msg.images;
 					changed = true;
