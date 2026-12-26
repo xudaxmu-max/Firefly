@@ -536,6 +536,10 @@ function currentModelLabel(modelId?: string): string {
 	return models.find((m) => m.id === modelId)?.label || modelId;
 }
 
+function renderMsg(content: string, _tick: number): string {
+	return renderMarkdown(content);
+}
+
 onMount(() => {
 	sidebarCollapsed = loadSidebarCollapsed();
 	accessKey = loadAccessKey();
@@ -810,8 +814,8 @@ onMount(() => {
 									{/if}
 
 									{#if msg.content}
-										<div class="dada-markdown" data-tick={msg.streaming ? renderedTick : undefined}>
-											{@html renderMarkdown(msg.content)}
+										<div class="dada-markdown">
+											{@html renderMsg(msg.content, renderedTick)}
 											{#if msg.streaming}
 												<span class="dada-stream-cursor" aria-hidden="true"></span>
 											{/if}
