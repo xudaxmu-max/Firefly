@@ -7,7 +7,7 @@ import {
 	STARTER_PROMPTS,
 } from "./config";
 import KeyQuotaModal from "./KeyQuotaModal.svelte";
-import { renderMarkdown } from "./markdown";
+import { preloadKatex, renderMarkdown } from "./markdown";
 import {
 	createEmptySession,
 	createId,
@@ -556,6 +556,9 @@ onMount(() => {
 	}
 
 	void refreshBalance();
+	preloadKatex(() => {
+		renderedTick++;
+	});
 
 	return () => {
 		activeAbort?.abort();
@@ -2177,7 +2180,12 @@ onMount(() => {
 
 		.dada-sidebar-inner {
 			width: 100%;
-			padding-top: 16px;
+			padding-top: var(--dada-nav-safe);
+		}
+
+		.dada-textarea,
+		.dada-rename-input {
+			font-size: 16px;
 		}
 
 		.dada-drawer-backdrop {

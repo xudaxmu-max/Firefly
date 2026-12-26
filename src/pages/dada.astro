@@ -1,44 +1,14 @@
 ---
+import "katex/dist/katex.min.css";
+import DadaChat from "@/components/dada/DadaChat.svelte";
 import MainGridLayout from "@/layouts/MainGridLayout.astro";
 ---
 
 <MainGridLayout title="哒哒" description="哒哒 — 在线 AI 对话助手">
-	<dada-chat-host class="dada-root" data-pagefind-ignore>
-		<div class="dada-ssr-fallback" aria-live="polite">正在唤醒哒哒…</div>
-	</dada-chat-host>
+	<div class="dada-root" data-pagefind-ignore>
+		<DadaChat client:load />
+	</div>
 </MainGridLayout>
-
-<script>
-	import "katex/dist/katex.min.css";
-	import { mount, unmount } from "svelte";
-	import DadaChat from "@/components/dada/DadaChat.svelte";
-
-	class DadaChatHost extends HTMLElement {
-		private app?: Record<string, any>;
-
-		connectedCallback() {
-			if (this.app) {
-				unmount(this.app);
-				this.app = undefined;
-			}
-			this.replaceChildren();
-			this.app = mount(DadaChat, {
-				target: this,
-			});
-		}
-
-		disconnectedCallback() {
-			if (this.app) {
-				unmount(this.app);
-				this.app = undefined;
-			}
-		}
-	}
-
-	if (!customElements.get("dada-chat-host")) {
-		customElements.define("dada-chat-host", DadaChatHost);
-	}
-</script>
 
 <style>
 	.dada-root {
@@ -58,15 +28,6 @@ import MainGridLayout from "@/layouts/MainGridLayout.astro";
 		background: rgba(8, 9, 12, 0.86);
 		backdrop-filter: blur(22px);
 		-webkit-backdrop-filter: blur(22px);
-	}
-
-	.dada-ssr-fallback {
-		display: grid;
-		place-items: center;
-		width: 100%;
-		height: 100%;
-		font-size: 0.92rem;
-		color: rgba(244, 245, 248, 0.55);
 	}
 
 	/* 仅在当前页面存在 .dada-root 时生效，绝不泄漏到全站其他页面 */

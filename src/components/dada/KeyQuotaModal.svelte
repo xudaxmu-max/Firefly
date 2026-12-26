@@ -561,6 +561,12 @@ function handleKeydown(event: KeyboardEvent) {
 		}
 	}
 
+	@media (max-width: 859px) {
+		.dada-key-input {
+			font-size: 16px;
+		}
+	}
+
 	@media (max-width: 480px) {
 		.dada-stats-grid {
 			grid-template-columns: 1fr;

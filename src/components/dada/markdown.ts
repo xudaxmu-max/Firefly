@@ -1,4 +1,25 @@
-import katex from "katex";
+type KatexType = typeof import("katex")["default"];
+
+let katexMod: KatexType | null = null;
+let katexPromise: Promise<KatexType | null> | null = null;
+
+export function preloadKatex(onReady?: () => void): void {
+	if (typeof window === "undefined") return;
+	if (katexMod) return;
+	if (!katexPromise) {
+		katexPromise = import("katex")
+			.then((m) => {
+				katexMod = (m.default ?? m) as KatexType;
+				return katexMod;
+			})
+			.catch(() => null);
+	}
+	if (onReady) {
+		void katexPromise.then((k) => {
+			if (k) onReady();
+		});
+	}
+}
 
 const CODE_LANG_ALIASES: Record<string, string> = {
 	js: "javascript",
@@ -236,8 +257,17 @@ function renderCodeBlock(rawCode: string, rawLang: string): string {
 }
 
 function renderKatex(tex: string, displayMode: boolean): string {
+	if (!katexMod) {
+		preloadKatex();
+		const fallback = escapeHtml(
+			displayMode ? `$$${tex.trim()}$$` : `$${tex.trim()}$`,
+		);
+		return displayMode
+			? `<div class="dada-math-block dada-math-pending">${fallback}</div>`
+			: `<span class="dada-math-inline dada-math-pending">${fallback}</span>`;
+	}
 	try {
-		const html = katex.renderToString(tex.trim(), {
+		const html = katexMod.renderToString(tex.trim(), {
 			displayMode,
 			throwOnError: false,
 			strict: false,
@@ -363,7 +393,7 @@ export function renderMarkdown(source: string): string {
 		pushPlaceholder(renderKatex(tex, false)),
 	);
 	text = text.replace(
-		/(^|[^\\$])\$(?!\s)([^$\n]+?)(?<!\s)\$(?!\d)/g,
+		/(^|[^\\$])\$([^\s$](?:[^$\n]*[^\s$])?)\$(?!\d)/g,
 		(match, prefix: string, tex: string) => {
 			// Skip bare currency pairs like "$100 ... $200"
 			if (/^\d+(?:[.,]\d+)?\s+/.test(tex) && !/[\\^_{}=+\-*/]/.test(tex)) {
