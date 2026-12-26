@@ -5,6 +5,7 @@ export const galleryConfig: GalleryConfig = {
 		origin: "https://tu.87651818.xyz",
 		directory: "pic/blog",
 		limit: 120,
+		exclude: ["pic/blog/1785867728995_9f879ffd4de964bf7bf9c53d0c1b3bd6.jpg"],
 	},
 	albums: [
 		{

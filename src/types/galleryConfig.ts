@@ -16,7 +16,12 @@ export type GalleryAlbum = {
 // 相册配置
 export type GalleryConfig = {
 	/** 仅填写访客可读的图床目录，用于相册总览和首页轮播。 */
-	host?: { origin: string; directory: string; limit: number };
+	host?: {
+		origin: string;
+		directory: string;
+		limit: number;
+		exclude?: string[];
+	};
 	albums: GalleryAlbum[];
 	columnWidth?: number; // 瀑布流最小列宽(px)，默认 240，浏览器根据容器宽度自动计算列数
 };

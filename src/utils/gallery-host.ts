@@ -12,7 +12,12 @@ function validPath(path: string): boolean {
 }
 
 export async function fetchGalleryPhotos(
-	host: { origin: string; directory: string; limit: number },
+	host: {
+		origin: string;
+		directory: string;
+		limit: number;
+		exclude?: string[];
+	},
 	signal: AbortSignal,
 ): Promise<{ src: string; time: number }[]> {
 	const { origin, limit } = host;
@@ -56,6 +61,7 @@ export async function fetchGalleryPhotos(
 			if (
 				typeof name !== "string" ||
 				!name.startsWith(`${directory}/`) ||
+				host.exclude?.includes(name) ||
 				!validPath(name) ||
 				!/\.(?:jpe?g|png|webp|avif|gif)$/i.test(name) ||
 				(mime !== undefined &&
