@@ -69,11 +69,22 @@ export async function fetchBalance(
 	const headers: Record<string, string> = {};
 	if (trimmedKey) headers["X-Dada-Key"] = trimmedKey;
 
-	const res = await fetch(`${baseUrl}/api/balance`, {
-		method: "GET",
-		headers,
-		signal,
-	});
+	const timeoutController = new AbortController();
+	const onOuterAbort = () => timeoutController.abort();
+	signal?.addEventListener("abort", onOuterAbort, { once: true });
+	const timer = setTimeout(() => timeoutController.abort(), 8000);
+	let res: Response;
+	try {
+		if (signal?.aborted) timeoutController.abort();
+		res = await fetch(`${baseUrl}/api/balance`, {
+			method: "GET",
+			headers,
+			signal: timeoutController.signal,
+		});
+	} finally {
+		clearTimeout(timer);
+		signal?.removeEventListener("abort", onOuterAbort);
+	}
 
 	let data: Record<string, unknown> = {};
 	try {

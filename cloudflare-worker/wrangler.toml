@@ -2,6 +2,10 @@ name = "dada-proxy"
 main = "dada-proxy.js"
 compatibility_date = "2026-01-01"
 
+routes = [
+  { pattern = "dada-api.87651818.xyz", custom_domain = true }
+]
+
 # 在 Cloudflare 创建 KV 命名空间（名称建议：DADA_KV）后，将下方 id 替换为真实的 Namespace ID
 [[kv_namespaces]]
 binding = "DADA_KV"

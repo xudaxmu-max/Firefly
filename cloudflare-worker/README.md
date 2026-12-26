@@ -35,7 +35,9 @@ npx wrangler deploy
 > **提示**：你的博客自定义域名若是 `https://blog.87651818.xyz`，记得在环境变量中设置 `EXTRA_ALLOWED_ORIGINS = "https://blog.87651818.xyz"`（默认已放行 `https://nailong.top`、`https://xudaxmu-max.github.io` 和本地调试地址）。
 
 ### 3. 连接前端博客
-打开 `src/components/dada/config.ts`，将顶部的 `WORKER_URL` 改为你部署后获得的地址（例如 `https://dada-proxy.你的子域.workers.dev`），或者在构建环境设置 `PUBLIC_DADA_WORKER_URL`。
+打开 `src/components/dada/config.ts`，将顶部的 `WORKER_URL` 改为你部署后获得的地址（例如自定义域名 `https://dada-api.87651818.xyz`），或者在构建环境设置 `PUBLIC_DADA_WORKER_URL`。
+
+> **中国大陆免 VPN 直连提示**：由于 `*.workers.dev` 在中国大陆常被 DNS 干扰阻断，建议在 `wrangler.toml` 中通过 `custom_domain = true` 为 Worker 绑定自己 Cloudflare 托管域名下的子域（例如本项目已绑定 `https://dada-api.87651818.xyz`）。这样大陆访客无需挂 VPN 即可直接加载模型列表并发起对话。
 
 重新构建并推送博客即可生效。
 

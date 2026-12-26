@@ -1,8 +1,8 @@
 import type { DadaModelOption } from "./types";
 
-// 部署 Cloudflare Worker 后，将下方地址替换为你的 Worker 线上地址（例如 "https://dada-proxy.xxx.workers.dev"）
+// 部署 Cloudflare Worker 后，绑定自定义域名（避免 *.workers.dev 在中国大陆被阻断）
 // 也可通过构建环境变量 PUBLIC_DADA_WORKER_URL 覆盖，无需修改源码。
-export const WORKER_URL = "https://dada-proxy.xuda-xmu.workers.dev";
+export const WORKER_URL = "https://dada-api.87651818.xyz";
 
 export function getWorkerBaseUrl(): string {
 	const envUrl = import.meta.env.PUBLIC_DADA_WORKER_URL;
