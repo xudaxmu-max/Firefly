@@ -1,18 +1,16 @@
 ---
 interface Props {
-	greeting?: string;
+	// The particle wave overlaps the outgoing and incoming words.
+	greetings?: [string, string, ...string[]];
 }
-const { greeting } = Astro.props;
-// The original wave overlaps two masks. Repeat the greeting so it reforms in place.
-const words = greeting
-	? [greeting, greeting]
-	: ["Imagine", "Create", "Inspire"];
+const { greetings } = Astro.props;
+const words = greetings ?? ["Imagine", "Create", "Inspire"];
 ---
 
-<vapor-type class:list={{ festive: greeting }}>
+<vapor-type class:list={{ festive: !!greetings }}>
 	<button type="button" disabled>
 		{words.map((word, index) => (
-			<span lang={greeting ? "zh-CN" : "en"} hidden={index !== 0}>{word}</span>
+			<span lang={greetings ? "zh-CN" : "en"} hidden={index !== 0}>{word}</span>
 		))}
 	</button>
 	<canvas aria-hidden="true"></canvas>

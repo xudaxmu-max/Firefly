@@ -161,11 +161,9 @@ function animateWords(
 			word.style.removeProperty("mask-image");
 		});
 		const label = words[index].textContent || "";
-		const action =
-			words[next()].textContent === label ? "重播文字特效" : "切换至下一个词";
 		button.setAttribute(
 			"aria-label",
-			motion.matches ? label : `${label}，${action}`,
+			motion.matches ? label : `${label}，切换至${words[next()].textContent}`,
 		);
 		schedule();
 	}

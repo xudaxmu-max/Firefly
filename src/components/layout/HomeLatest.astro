@@ -21,7 +21,7 @@ const latest = posts.filter(({ data }) => !data.draft).slice(0, effects.length);
 
 <section id="home-feed" aria-label="近期活跃度与文章" class:list={{ pair: latest.length === 2 || latest.length === 4 }}>
 	<NewYearLights>
-		<VaporType greeting="新年大吉" />
+		<VaporType greetings={["新年大吉", "恭喜发财", "万事如意"]} />
 	</NewYearLights>
 	<div class="activity-row">
 		<Calendar class="home-calendar" compact />
