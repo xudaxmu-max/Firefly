@@ -120,6 +120,8 @@ function isCampusModel(env, model) {
 
 const CHAT_PATH = "/chat/completions";
 const IMAGE_PATH = "/images/generations";
+const EDIT_PATH = "/images/edits";
+const upstreamPaths = new Set([CHAT_PATH, IMAGE_PATH, EDIT_PATH]);
 
 async function postJson(url, key, body, signal) {
 	const response = await fetch(url, {
@@ -154,7 +156,7 @@ async function fetchUpstreamJson(path, payload, env, isXmuRoute = false, signal)
 	if (
 		env.UPSTREAM_BASE_URL !== OPENAI_BASE ||
 		!env.OPENAI_RELAY ||
-		(path !== CHAT_PATH && path !== IMAGE_PATH)
+		!upstreamPaths.has(path)
 	) {
 		throw new Error("Invalid OpenAI configuration");
 	}
@@ -178,7 +180,7 @@ export class OpenAIRelayDO extends DurableObject {
 			request.method !== "POST" ||
 			origin !== "https://openai-relay.internal" ||
 			search ||
-			(pathname !== CHAT_PATH && pathname !== IMAGE_PATH)
+			!upstreamPaths.has(pathname)
 		) {
 			return new Response(null, { status: 400 });
 		}
@@ -192,7 +194,7 @@ export class OpenAIRelayDO extends DurableObject {
 			OPENAI_BASE + pathname,
 			this.env.UPSTREAM_API_KEY,
 			await request.text(),
-			pathname === IMAGE_PATH ? request.signal : undefined,
+			pathname !== CHAT_PATH ? request.signal : undefined,
 		);
 		const headers = new Headers();
 		const ct = upstream.headers.get("Content-Type");
@@ -699,6 +701,7 @@ async function handleChat(request, env, ctx, corsHeaders) {
 
 	const isXmuRoute = isCampusModel(env, requestedModel);
 	const isCampusDeepSeek = isXmuRoute && requestedModel === CAMPUS_DEEPSEEK;
+	const isImage = /^gpt-image-/i.test(requestedModel);
 	const effort = body?.reasoning_effort;
 	if (
 		effort !== undefined &&
@@ -745,23 +748,28 @@ async function handleChat(request, env, ctx, corsHeaders) {
 					: null;
 		if (!role) continue;
 		const content = typeof msg.content === "string" ? msg.content : "";
+		if (isImage && msg.pictures !== undefined &&
+			(msg !== body.messages.at(-1) || !content.trim())) {
+			return jsonResponse({ error: "请在最后一条消息中同时发送参考图和修改要求。" }, 400, corsHeaders);
+		}
 		if (!content.trim()) continue;
 		const pictures = msg.pictures;
 		if (pictures !== undefined) {
 			if (
 				role !== "user" ||
-				(!isCampusDeepSeek && (isXmuRoute || !/^gpt-(?!image-)/.test(requestedModel))) ||
+				(!isCampusDeepSeek && (isXmuRoute || !/^gpt-/.test(requestedModel))) ||
 				!Array.isArray(pictures) ||
 				pictures.length + pictureCount > 4 ||
 				pictures.some(
 					(url) =>
 						typeof url !== "string" ||
 						url.length > 1500000 ||
-						!/^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(url),
+						(!/^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(url) &&
+							!(isImage && /^data:image\/webp;base64,UklGR[A-Za-z0-9+/]{6}XRUJQVlA4[A-Za-z0-9+/]+={0,2}$/.test(url))),
 				)
 			) {
 				return jsonResponse(
-					{ error: "请选择 DeepSeek 或 GPT 对话模型，每次最多附 4 张有效图片。" },
+					{ error: isImage ? "请重新选择参考图，每次最多 4 张。" : "请选择 DeepSeek 或 GPT 模型，每次最多附 4 张有效图片。" },
 					400,
 					corsHeaders,
 				);
@@ -839,7 +847,6 @@ async function handleChat(request, env, ctx, corsHeaders) {
 
 	let ticket;
 	let allowance;
-	const isImage = /^gpt-image-/i.test(requestedModel);
 	if (isDollar(accessKey)) {
 		if (!isXmuRoute && !Object.hasOwn(prices, requestedModel))
 			return jsonResponse(
@@ -940,13 +947,18 @@ async function handleChat(request, env, ctx, corsHeaders) {
 	}
 
 	async function generate() {
-		// === 文生图分支（gpt-image-*）===
+		// Only the current turn opts into editing. Never replay historical images.
 		if (isImage) {
 			const lastUserMsg = [...trimmedMessages]
 				.reverse()
 				.find((m) => m.role === "user");
 			const imagePrompt = (lastUserMsg?.content || "").trim().slice(0, 4000);
-			const { size } = resolveImageSize(imagePrompt);
+			const refs = lastUserMsg?.pictures ?? [];
+			const { size } = resolveImageSize(imagePrompt, refs.length ? body.messages.at(-1).referenceAspect : undefined);
+			const prompt = refs.length
+				? "以所附参考图为准，除非用户另有要求，保留主体身份、面部特征、发型和画风，仅按以下要求调整。\n" + imagePrompt
+				: imagePrompt;
+			const referenceTokens = refs.length * 3500;
 			if (!imagePrompt) {
 				return jsonResponse(
 					{ error: "请输入图片描述提示词。" },
@@ -959,7 +971,7 @@ async function handleChat(request, env, ctx, corsHeaders) {
 				allowance <
 					costNano(
 						requestedModel,
-						new TextEncoder().encode(imagePrompt).length,
+						new TextEncoder().encode(prompt).length + referenceTokens,
 						1500,
 					)
 			) {
@@ -988,10 +1000,11 @@ async function handleChat(request, env, ctx, corsHeaders) {
 			};
 			const requestImage = async () => {
 				const res = await fetchUpstreamJson(
-					IMAGE_PATH,
+					refs.length ? EDIT_PATH : IMAGE_PATH,
 					{
 						model: requestedModel,
-						prompt: imagePrompt,
+						prompt,
+						...(refs.length ? { images: refs.map((image_url) => ({ image_url })), store: false } : {}),
 						n: 1,
 						size,
 						quality: "medium",
@@ -1054,7 +1067,7 @@ async function handleChat(request, env, ctx, corsHeaders) {
 							const inTok =
 								typeof imgJson?.usage?.input_tokens === "number"
 									? imgJson.usage.input_tokens
-									: estimateTokensFromText(imagePrompt);
+									: estimateTokensFromText(prompt) + referenceTokens;
 							const outTok =
 								typeof imgJson?.usage?.output_tokens === "number"
 									? imgJson.usage.output_tokens

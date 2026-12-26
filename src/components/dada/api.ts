@@ -159,6 +159,7 @@ export interface StreamChatParams {
 		role: "user" | "assistant";
 		content: string;
 		pictures?: string[];
+		referenceAspect?: number;
 		workbooks?: Array<{ name: string; text: string }>;
 	}>;
 	model: string;

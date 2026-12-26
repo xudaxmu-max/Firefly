@@ -46,6 +46,37 @@ export function generateTitleFromPrompt(text: string): string {
 	return cleaned.length > 20 ? `${cleaned.slice(0, 20)}…` : cleaned;
 }
 
+// Reusing one character across many scenes should cost one copy of the source
+// in localStorage. References are local to a single session, never another chat.
+function mapReferences(session: DadaSession, reading: boolean): DadaSession {
+	const images = session.messages.flatMap((m) => m.images ?? []);
+	function mapFile(file: import("./attachments").Attachment) {
+		if (!file.image) return file;
+		if (reading && file.image.startsWith("@ref/"))
+			return { ...file, image: images[Number(file.image.slice(5))] };
+		const index = images.indexOf(file.image);
+		if (index < 0) images.push(file.image);
+		else if (!reading) return { ...file, image: "@ref/" + index };
+		return file;
+	}
+	return {
+		...session,
+		referenceImages: session.referenceImages?.map(mapFile),
+		messages: session.messages.map((m) => ({
+			...m,
+			attachments: m.attachments?.map(mapFile),
+			streaming: false,
+		})),
+	};
+}
+
+function writeSessions(sessions: DadaSession[]) {
+	window.localStorage.setItem(
+		STORAGE_KEYS.sessions,
+		JSON.stringify(sessions.map((s) => mapReferences(s, false))),
+	);
+}
+
 export function loadSessions(): DadaSession[] {
 	if (!hasStorage()) return [];
 	try {
@@ -68,11 +99,8 @@ export function loadSessions(): DadaSession[] {
 					typeof item.createdAt === "number" ? item.createdAt : Date.now(),
 				updatedAt:
 					typeof item.updatedAt === "number" ? item.updatedAt : Date.now(),
-				messages: item.messages.map((msg) => ({
-					...msg,
-					streaming: false,
-				})),
-			}));
+			}))
+			.map((s) => mapReferences(s, true));
 		return sortSessions(valid);
 	} catch {
 		return [];
@@ -84,18 +112,9 @@ export function saveSessions(
 	preserveFiles = false,
 ): boolean {
 	if (!hasStorage()) return false;
-	const sanitized = sortSessions(sessions).map((session) => ({
-		...session,
-		messages: session.messages.map((msg) => ({
-			...msg,
-			streaming: false,
-		})),
-	}));
+	const sanitized = sortSessions(sessions);
 	try {
-		window.localStorage.setItem(
-			STORAGE_KEYS.sessions,
-			JSON.stringify(sanitized),
-		);
+		writeSessions(sanitized);
 		return true;
 	} catch {
 		// A branch or sidebar edit must never evict an existing attachment.
@@ -119,10 +138,7 @@ export function saveSessions(
 			}
 			if (!changed) continue;
 			try {
-				window.localStorage.setItem(
-					STORAGE_KEYS.sessions,
-					JSON.stringify(pruned),
-				);
+				writeSessions(pruned);
 				return true;
 			} catch {
 				// continue stripping older sessions

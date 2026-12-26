@@ -26,7 +26,7 @@ export function sessionGroups(sessions: DadaSession[], query: string): Group[] {
 	};
 	const custom = new Map<string, Group>();
 	for (const s of sessions) {
-		if (!s.messages.length) continue;
+		if (!s.messages.length && !s.referenceImages?.length) continue;
 		if (term) {
 			if (
 				s.title.toLowerCase().includes(term) ||

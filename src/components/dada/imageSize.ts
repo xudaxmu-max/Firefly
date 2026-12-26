@@ -38,7 +38,10 @@ function numberOf(value: string): number {
 	return (tens ? digit(tens) : 1) * 10 + (units ? digit(units) : 0);
 }
 
-export function resolveImageSize(prompt: string): ImageSize {
+export function resolveImageSize(
+	prompt: string,
+	referenceAspect?: number,
+): ImageSize {
 	// Ignore sample sizes, timestamps and ratios in appended document text.
 	const text = prompt
 		.slice(0, 4000)
@@ -69,5 +72,19 @@ export function resolveImageSize(prompt: string): ImageSize {
 	if (/正方形|方图|方形构图/.test(text)) return formatOf(square);
 	if (/竖[屏版图幅]|竖向构图|手机壁纸/.test(text)) return formatOf(wide, true);
 	if (/横[屏版图幅]|横向构图|宽屏|电脑壁纸/.test(text)) return formatOf(wide);
+	// Use the closest bounded preset for edits unless the user specified a shape.
+	if (
+		typeof referenceAspect === "number" &&
+		Number.isFinite(referenceAspect) &&
+		referenceAspect > 0
+	) {
+		const target = Math.max(referenceAspect, 1 / referenceAspect);
+		const distance = ([a, b]: (typeof formats)[number]) =>
+			Math.abs(Math.log(a / b / target));
+		const nearest = formats.reduce((a, b) =>
+			distance(a) <= distance(b) ? a : b,
+		);
+		return formatOf(nearest, referenceAspect < 1);
+	}
 	return formatOf(square);
 }

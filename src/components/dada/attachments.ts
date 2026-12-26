@@ -2,6 +2,7 @@ export type Attachment = {
 	name: string;
 	text?: string;
 	image?: string;
+	aspect?: number;
 	workbook?: boolean;
 };
 export const fileTypes =
@@ -256,7 +257,7 @@ function legacySlides(buf: ArrayBuffer): string {
 	}
 	return content;
 }
-async function photo(file: File): Promise<string> {
+async function photo(file: File): Promise<Attachment> {
 	const image = await createImageBitmap(file);
 	try {
 		const scale = Math.min(1, 1600 / Math.max(image.width, image.height));
@@ -270,7 +271,12 @@ async function photo(file: File): Promise<string> {
 		ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
 		for (const quality of [0.88, 0.72, 0.5]) {
 			const url = canvas.toDataURL("image/jpeg", quality);
-			if (url.length <= 1500000) return url;
+			if (url.length <= 1500000)
+				return {
+					name: file.name.slice(-120),
+					image: url,
+					aspect: image.width / image.height,
+				};
 		}
 		throw Error("图片过大，请裁剪后再试");
 	} finally {
@@ -286,7 +292,7 @@ export async function readAttachment(file: File): Promise<Attachment> {
 		["jpg", "jpeg", "png", "webp"].includes(ext) ||
 		/^image\/(png|jpeg|webp)$/.test(file.type)
 	) {
-		return { name, image: await photo(file) };
+		return photo(file);
 	}
 	let text = "";
 	if (ext === "pptx" || ext === "docx")

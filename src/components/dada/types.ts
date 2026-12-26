@@ -7,6 +7,7 @@ export interface DadaMessage {
 	reasoning?: string;
 	images?: string[];
 	attachments?: import("./attachments").Attachment[];
+	referenceCount?: number;
 	model?: string;
 	createdAt: number;
 	error?: string;
@@ -23,6 +24,7 @@ export interface DadaSession {
 	archived?: boolean;
 	group?: { kind: "project" | "section"; name: string };
 	messages: DadaMessage[];
+	referenceImages?: import("./attachments").Attachment[];
 	model?: string;
 	createdAt: number;
 	updatedAt: number;

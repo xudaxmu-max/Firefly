@@ -416,7 +416,9 @@ function handleClearKey() {
 function startNewChat() {
 	closeSearch();
 	clearFiles();
-	const existingEmpty = sessions.find((s) => s.messages.length === 0);
+	const existingEmpty = sessions.find(
+		(s) => !s.messages.length && !s.referenceImages?.length,
+	);
 	if (existingEmpty) {
 		activeSessionId = existingEmpty.id;
 	} else {
@@ -507,6 +509,13 @@ function discardGeneration(id: string) {
 }
 
 let attachments = $state<Attachment[]>([]);
+const pinned = $derived(
+	isImageModelSelected ? (activeSession?.referenceImages ?? []) : [],
+);
+const draftFiles = $derived([...pinned, ...attachments]);
+const hasReference = $derived(
+	isImageModelSelected && draftFiles.some((f) => f.image),
+);
 let reading = $state(false);
 let batch = 0;
 let fileDialog: HTMLDialogElement;
@@ -521,11 +530,18 @@ const workbookLimit = $derived(
 	campus ? 96000 : isImageModelSelected ? 3200 : 15000,
 );
 function attachmentWarning(files: Attachment[]) {
+	if (files.length > 4) return "每条消息最多添加 4 个附件，含固定参考图。";
 	if (
 		files.some((f) => f.image) &&
-		(isImageModelSelected || (!selectedModel.startsWith("gpt-") && !campus))
+		!selectedModel.startsWith("gpt-") &&
+		!campus
 	)
-		return "查看图片请切换到 DeepSeek 或 GPT 对话模型。";
+		return "查看图片请切换到 DeepSeek 或 GPT 模型。";
+	if (
+		!isImageModelSelected &&
+		files.some((f) => f.image?.startsWith("data:image/webp;"))
+	)
+		return "请切回生图模型使用这张参考图，或移除后重新上传。";
 	const books = files.filter((f) => f.workbook);
 	const large = books.find((f) => (f.text?.length ?? 0) > workbookLimit);
 	if (large)
@@ -534,7 +550,84 @@ function attachmentWarning(files: Attachment[]) {
 		return `多份表格合计超过 ${workbookLimit} 字符，请分开发送。`;
 	return "";
 }
-const fileWarning = $derived(attachmentWarning(attachments));
+const fileWarning = $derived(attachmentWarning(draftFiles));
+
+function togglePin(index: number, remove = false) {
+	const file = draftFiles[index];
+	if (index < pinned.length) {
+		const rest = pinned.filter((_, i) => i !== index);
+		if (!changeSession(activeSessionId, { referenceImages: rest })) return;
+		if (!remove) attachments = [file, ...attachments];
+	} else {
+		const next = attachments.filter((_, i) => i !== index - pinned.length);
+		if (
+			!remove &&
+			!changeSession(activeSessionId, {
+				model: selectedModel,
+				referenceImages: [...pinned, file],
+			})
+		)
+			return;
+		attachments = next;
+	}
+	fileError = "";
+}
+
+async function useReference(
+	url: string,
+	image: HTMLImageElement,
+	model?: string,
+) {
+	if (!imageModel || isGenerating || reading) return;
+	if (!isImageModelSelected) {
+		const original = models.find(
+			(m) => m.id === model && m.id.startsWith("gpt-image-"),
+		);
+		handleModelChange(original?.id ?? imageModel.id);
+	}
+	if (draftFiles.some((f) => f.image === url)) {
+		textareaEl?.focus();
+		return;
+	}
+	if (draftFiles.length >= 4) {
+		fileError = "每条消息最多添加 4 个附件，含固定参考图。";
+		return;
+	}
+	if (
+		!/^data:image\/(webp|jpeg|png);base64,/.test(url) ||
+		!image.naturalWidth
+	) {
+		fileError = "暂时无法读取这张图片，请重新上传。";
+		return;
+	}
+	const turn = ++batch;
+	reading = true;
+	fileError = "";
+	try {
+		// Keep generated WebP pixels intact. Oversized images use the same
+		// bounded conversion as clipboard and file inputs.
+		const reference =
+			url.startsWith("data:image/webp;") && url.length <= 1500000
+				? {
+						name: "参考图.webp",
+						image: url,
+						aspect: image.naturalWidth / image.naturalHeight,
+					}
+				: await readAttachment(
+						new File([await (await fetch(url)).blob()], "参考图.jpg", {
+							type: "image/jpeg",
+						}),
+					);
+		if (turn !== batch) return;
+		attachments = [...attachments, reference];
+		await tick();
+		if (turn === batch) textareaEl?.focus({ preventScroll: true });
+	} catch {
+		if (turn === batch) fileError = "无法读取参考图，请重新上传。";
+	} finally {
+		if (turn === batch) reading = false;
+	}
+}
 
 function openFile(file: Attachment, i: number, editing: boolean) {
 	if (file.image) {
@@ -543,7 +636,7 @@ function openFile(file: Attachment, i: number, editing: boolean) {
 	}
 	pages = [];
 	page = 0;
-	previewIndex = i;
+	previewIndex = i - pinned.length;
 	if (editing && file.workbook && file.text) {
 		try {
 			const original = draftBooks.get(file) ?? file.text;
@@ -579,7 +672,7 @@ function clearFiles() {
 
 async function addFiles(files: File[]) {
 	if (isGenerating || reading || !files.length) return;
-	if (files.length + attachments.length > 4) {
+	if (files.length + draftFiles.length > 4) {
 		fileError = "每条消息最多添加 4 个附件";
 		return;
 	}
@@ -662,14 +755,14 @@ function interruptedTurn(text: string) {
 }
 
 async function sendPrompt(overrideText?: string) {
-	const draft = attachments;
+	const draft = draftFiles;
 	const text =
 		(overrideText ?? inputText).trim() ||
-		(draft.length ? "请分析这些附件。" : "");
+		(draft.length && !isImageModelSelected ? "请分析这些附件。" : "");
 	if (!text || isGenerating || reading || fileWarning) return;
 	if (
 		isImageModelSelected &&
-		!draft.length &&
+		!attachments.length &&
 		imageStatusQuery.test(text) &&
 		interruptedTurn("重试")
 	) {
@@ -677,7 +770,15 @@ async function sendPrompt(overrideText?: string) {
 		return;
 	}
 	const recovery = interruptedTurn(text);
-	const files = recovery?.attachments ?? draft;
+	if (
+		recovery?.referenceCount &&
+		recovery.attachments?.filter((f) => f.image).length !==
+			recovery.referenceCount
+	) {
+		fileError = "本地记录缺少原参考图，请重新添加图片和修改要求。";
+		return;
+	}
+	const files = recovery ? (recovery.attachments ?? []) : draft;
 	if (recovery && attachmentWarning(files)) {
 		fileError = "原附件超出当前模型的限制，请重新选择附件。";
 		return;
@@ -712,6 +813,9 @@ async function sendPrompt(overrideText?: string) {
 		return;
 	}
 	const pictures = files.flatMap((f) => (f.image ? [f.image] : []));
+	const referenceAspect = isImageModelSelected
+		? files.find((f) => f.image)?.aspect
+		: undefined;
 	clearFiles();
 	if (overrideText === undefined) {
 		inputText = "";
@@ -728,7 +832,11 @@ async function sendPrompt(overrideText?: string) {
 		id: createId("u"),
 		role: "user",
 		content: text,
-		attachments: draft.length ? draft : undefined,
+		attachments: !recovery && draft.length ? draft : undefined,
+		referenceCount:
+			!recovery && isImageModelSelected && pictures.length
+				? pictures.length
+				: undefined,
 		createdAt: now,
 	};
 	const assistantMsgId = createId("a");
@@ -750,7 +858,7 @@ async function sendPrompt(overrideText?: string) {
 	generations.set(targetSessionId, {
 		controller,
 		imageSize: drawing
-			? resolveImageSize(payloadText).size.replace("x", " × ")
+			? resolveImageSize(payloadText, referenceAspect).size.replace("x", " × ")
 			: undefined,
 	});
 
@@ -798,6 +906,7 @@ async function sendPrompt(overrideText?: string) {
 		role: userMsg.role,
 		content: payloadText + suffix,
 		pictures: pictures.length ? pictures : undefined,
+		referenceAspect,
 		workbooks: workbooks.length ? workbooks : undefined,
 	};
 	historyPayload.push(lastInput);
@@ -850,7 +959,7 @@ async function sendPrompt(overrideText?: string) {
 	try {
 		const canRetry = campus && requestKey && balance?.unlimitedDeepSeek;
 		const request: Parameters<typeof streamChat>[0] = {
-			messages: historyPayload,
+			messages: drawing ? [lastInput] : historyPayload,
 			reasoningEffort: effort,
 			model: selectedModel,
 			accessKey: requestKey,
@@ -1403,6 +1512,15 @@ function sentTime(at: number) {
 														<img src={imgUrl} alt="哒哒生成的图片" class="dada-generated-img" onload={() => scrollToBottom()} />
 													</button>
 													<div class="dada-image-bar">
+														{#if imageModel}
+															<button type="button" class="dada-use-reference" disabled={isGenerating || reading}
+																onclick={(event) => {
+																	const img = event.currentTarget.closest("figure")?.querySelector("img");
+																	if (img) void useReference(imgUrl, img, msg.model);
+																}}>
+																{@render icon("image")}用作参考
+															</button>
+														{/if}
 														<a
 															class="dada-img-download" aria-label="下载图片" title="下载图片"
 															href={imgUrl}
@@ -1544,7 +1662,7 @@ function sentTime(at: number) {
 {#snippet attachmentList(list:Attachment[],editing:boolean)}
  <div class="attachment-list" class:sent={!editing}>
  {#each list as file,i}
-  <div class="attachment-chip" class:photo={!!file.image}>
+  <div class="attachment-chip" class:photo={!!file.image} class:reference={editing && isImageModelSelected && !!file.image}>
    <button class="attachment-open" type="button" title={file.name} aria-label={"预览 "+file.name} onclick={()=>openFile(file,i,editing)}>
     {#if file.image}
      <img alt={file.name} src={file.image} />
@@ -1554,7 +1672,14 @@ function sentTime(at: number) {
     {/if}
    </button>
    {#if editing}
-    <button class="attachment-remove" type="button" aria-label={"移除 "+file.name} onclick={()=>{attachments=attachments.filter((_,n)=>n!==i);fileError=""}}>×</button>
+    {#if isImageModelSelected && file.image}
+     <button class="reference-pin" type="button" aria-pressed={i < pinned.length}
+      title={i < pinned.length ? "取消固定，仅本次使用" : "在本对话后续生图中继续使用这张参考图"}
+      onclick={() => togglePin(i)}>
+      <SessionIcon name="pin" />{i < pinned.length ? "已固定" : "固定参考"}
+     </button>
+    {/if}
+    <button class="attachment-remove" type="button" aria-label={"移除 "+file.name} onclick={()=>togglePin(i,true)}>×</button>
    {/if}
   </div>
  {/each}
@@ -1563,14 +1688,14 @@ function sentTime(at: number) {
 
 {#snippet composerBox()}
 	<div class="dada-composer-card">
-        {#if attachments.length}{@render attachmentList(attachments,true)}{/if}
+        {#if draftFiles.length}{@render attachmentList(draftFiles,true)}{/if}
 		<textarea
 			bind:this={textareaEl}
 			bind:value={inputText}
 			class="dada-textarea"
 			rows="1"
 			placeholder={isImageModelSelected
-				? "描述你想生成的图片"
+				? hasReference ? "描述想改变的场景或细节" : "描述图片，或添加参考图"
 				: "有问题，尽管问"}
 			aria-label="输入消息"
 			oninput={() => { fileError = ""; resizeTextarea(); }}
@@ -1614,7 +1739,7 @@ function sentTime(at: number) {
 					class="dada-send-btn"
 					title="发送消息"
 					aria-label="发送消息"
-					disabled={reading || !!fileWarning || (!inputText.trim()&&!attachments.length)}
+					disabled={reading || !!fileWarning || (!inputText.trim() && (isImageModelSelected || !attachments.length))}
 					onclick={() => void sendPrompt()}
 				>
 					<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
@@ -2372,7 +2497,24 @@ function sentTime(at: number) {
 		height: auto;
 		cursor: zoom-in;
 	}
-	.dada-image-bar { position: absolute; bottom: .75em; right: .75em; }
+	.dada-image-bar { position: absolute; bottom: .75em; right: .75em; display:flex; align-items:center; gap:.45em; }
+	.dada-use-reference {
+		display:inline-flex;align-items:center;gap:.4em;padding:0 1em;
+		min-height:40px;border-radius:999px;font-size:.85em;font-weight:500;
+		background:rgb(23 23 23 / 76%);color:white;
+	}
+	.dada-use-reference:disabled { opacity:.6; }
+	.dada-use-reference:hover { background:#171717; }
+	.dada-use-reference svg { width:1.15em;height:1.15em; }
+	.reference { align-items:center; gap:8px; padding:6px 30px 6px 6px; }
+	.photo.reference img { width:56px;height:56px;border-radius:9px; }
+	.reference-pin {
+		display:flex;align-items:center;gap:5px;padding:0 8px;height:36px;
+		border-radius:10px;font-size:clamp(13px,.78em,16px);color:#efeff1;
+	}
+	.reference-pin:hover {background:#3c3d41;}
+	.reference-pin[aria-pressed=true] {background:#e7e7eb;color:#191a1d;}
+	.reference-pin:focus-visible, .dada-use-reference:focus-visible {outline:2px solid white;outline-offset:1px;}
 	.dada-img-download {
 		display: grid;
 		place-items: center;

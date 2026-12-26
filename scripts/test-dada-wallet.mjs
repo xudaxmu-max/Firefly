@@ -157,7 +157,11 @@ for (const blocked of [
 	vision("gpt-5.4", ["https://example.com"]),
 	vision("gpt-5.4", Array(5).fill(img)),
 	vision("gpt-5.4", [img], "assistant"),
-	vision("gpt-image-2.6-sunburst", [img]),
+	vision("gpt-image-2.6-sunburst", ["https://example.com/remote.png"]),
+	vision("gpt-image-2.6-sunburst", [img], "assistant"),
+	vision("gpt-image-2.6-sunburst", Array(5).fill(img)),
+	vision("gpt-image-2.6-sunburst", ["data:image/webp;base64,UklGRm8="]),
+	vision("gpt-image-2.6-sunburst", [img.slice(0,-2) + "a".repeat(1500000)]),
 ]) {
 	assert.equal((await blocked).code, 400);
 }
@@ -427,3 +431,55 @@ assert.equal(body.messages.at(-1).content[1].image_url.url, img);
 assert.equal(body.messages.at(-1).content[0].text, "example");
 assert.equal(body.messages.at(-1).pictures, undefined);
 console.log("vision OK");
+
+// Run the actual relay with an in-memory fetch, never a live image request.
+{
+	const model = "gpt-image-2.6-sunburst";
+	const webp = "data:image/webp;base64,UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA";
+	const relay = env.OPENAI_RELAY.get;
+	const Relay = vm.runInNewContext("OpenAIRelayDO", scope);
+	const instance = new Relay();
+	instance.env = env;
+	const calls = [];
+	const edit = (last, previous = []) => call("chat", {
+		model, messages: [...previous, { role:"user", content:"走进森林", ...last }],
+	}, "OLD");
+	try {
+		env.OPENAI_RELAY.get = () => ({fetch:(url, init) => instance.fetch(new Request(url, init))});
+		scope.fetch = (url, init) => {
+			calls.push({url, payload: JSON.parse(init.body)});
+			return respond(url, init);
+		};
+		const before = (await bal("OLD")).used_cny;
+		assert.equal((await edit({pictures:[img], content:"  "})).code, 400);
+		assert.equal((await edit({}, [{role:"user",content:"旧图",pictures:[img]}])).code, 400);
+		assert.equal(calls.length, 0);
+		const first = await edit({pictures:[webp,img],referenceAspect:16/9});
+		assert.match(first.result, /\[DONE\]/);
+		assert.equal(calls[0].url, env.UPSTREAM_BASE_URL + "/images/edits");
+		const {payload} = calls[0];
+		assert.deepEqual(payload.images, [{image_url:webp},{image_url:img}]);
+		assert.equal(payload.size, "1536x864");
+		assert.equal(payload.store, false);
+		assert.equal(payload.model, model);
+		assert.match(payload.prompt, /走进森林$/);
+		assert.ok((await bal("OLD")).used_cny > before);
+		await edit({pictures:[img],referenceAspect:16/9,content:"改成竖屏 9:16"});
+		assert.equal(calls[1].payload.size,"864x1536");
+		await edit({referenceAspect:16/9});
+		assert.equal(calls[2].url, env.UPSTREAM_BASE_URL + "/images/generations");
+		assert.equal(calls[2].payload.size, "1024x1024");
+		assert.equal(calls[2].payload.images,undefined);
+		const spent = (await bal("OLD")).used_cny;
+		fail = true;
+		const failed = await edit({pictures:[img]});
+		assert.ok(!failed.result.includes("[DONE]"));
+		assert.equal(calls.length,4);
+		assert.equal((await bal("OLD")).used_cny,spent);
+		console.log("PASS edit relay, reference order, aspect, validation, billing and no fallback");
+	} finally {
+		fail = false;
+		scope.fetch = respond;
+		env.OPENAI_RELAY.get = relay;
+	}
+}
