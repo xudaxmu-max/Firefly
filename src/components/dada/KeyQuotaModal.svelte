@@ -111,6 +111,12 @@ function handleKeydown(event: KeyboardEvent) {
 							<span>已用金额</span>
 							<span>{quota.used}</span>
 						</div>
+						{#if balance?.unlimitedDeepSeek}
+							<div class="dada-quota-row">
+								<span>校内 DeepSeek</span>
+								<strong>不限次，不扣余额</strong>
+							</div>
+						{/if}
 					{/if}
 				</div>
 			{:else if loading}
@@ -256,6 +262,7 @@ function handleKeydown(event: KeyboardEvent) {
 
 	.dada-key-form {
 		display: grid;
+		grid-template-columns: minmax(0, 1fr);
 		gap: 8px;
 	}
 

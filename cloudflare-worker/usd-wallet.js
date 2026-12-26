@@ -141,12 +141,15 @@ export function wallet(db, action, data) {
 	if (!Number.isSafeInteger(data.id)) return fail(400, "需要有效的编号。");
 	const row = read("SELECT * FROM cards WHERE id=?", data.id);
 	if (!row) return fail(404, "找不到密钥。");
+	// An issued card still grants campus DeepSeek access after its USD is spent.
+	const canCopy =
+		row.enabled &&
+		(row.budget > row.used || (row.issued && data.again === true));
 	if (!prior) {
 		if (row.revision !== data.revision)
 			return fail(409, "记录有更新，请刷新后重试。");
 		if (action === "issue") {
-			if (!row.enabled || row.budget <= row.used)
-				return fail(409, "请先启用或充值。");
+			if (!canCopy) return fail(409, "请先启用或充值。");
 			if (row.issued && !data.again) return fail(409, "已经发放。");
 			db.exec(
 				"UPDATE cards SET issued=COALESCE(issued,?),note=?,revision=revision+1 WHERE id=?",
@@ -181,7 +184,6 @@ export function wallet(db, action, data) {
 		} else return fail(400, "操作无效。");
 		db.exec("INSERT INTO operations VALUES(?,?)", op, payload);
 	}
-	if (action === "issue" && row.enabled && row.budget > row.used)
-		return { ok: true, key: row.token };
+	if (action === "issue" && canCopy) return { ok: true, key: row.token };
 	return { ok: true };
 }

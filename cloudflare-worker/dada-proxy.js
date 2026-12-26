@@ -5,9 +5,9 @@
  * 1. 隐藏真实上游 API Key（UPSTREAM_API_KEY）与管理员密钥（ADMIN_SECRET）
  * 2. CORS & Origin 白名单校验
  * 3. 内存级单分钟防连刷限流（零 KV 写入消耗，保护免费版每日 1000 次写入额度）
- * 4. 双轨计费：
+ * 4. 额度与计费：
  *    - 公益免费模式：按 IP + 北京时间日期（UTC+8）限制每日对话次数
- *    - 专属密钥模式：按人民币预算余额（CNY）精准扣费，支持流式 usage 统计与断流保守折算
+ *    - 有效密钥使用校内 DeepSeek 不计每日次数、不扣余额；其他模型沿用各币种规则
  * 5. 管理接口 /api/admin/keys：支持批量生成、查询、充值、启用/禁用密钥
  */
 
@@ -110,6 +110,13 @@ const rateBuckets = new Map();
 // 两个上游独立持有密钥。拒绝动态目标、跨服务转发和 HTTP 重定向。
 const OPENAI_BASE = "https://api.openai.com/v1";
 const XMU_BASE = "https://dada-xmu.87651818.xyz/v1";
+const CAMPUS_DEEPSEEK = "deepseek-v4.1-flash";
+function isCampusModel(env, model) {
+	return String(env.XMU_MODELS || `${CAMPUS_DEEPSEEK},local`)
+		.split(",")
+		.some((id) => id.trim() === model);
+}
+
 const CHAT_PATH = "/chat/completions";
 const IMAGE_PATH = "/images/generations";
 
@@ -500,7 +507,9 @@ async function handleBalance(request, env, corsHeaders) {
 		);
 	}
 
-	const { models, defaultModel } = parseAllowedModels(env);
+	const { models, defaultModel, modelSet } = parseAllowedModels(env);
+	const hasCampusDeepSeek =
+		modelSet.has(CAMPUS_DEEPSEEK) && isCampusModel(env, CAMPUS_DEEPSEEK);
 	const rawKey = request.headers.get("X-Dada-Key");
 	const accessKey = normalizeAccessKey(rawKey);
 
@@ -526,6 +535,7 @@ async function handleBalance(request, env, corsHeaders) {
 				ok: valid,
 				valid,
 				mode: "key",
+				unlimited_deepseek: valid && hasCampusDeepSeek,
 				models,
 				default_model: defaultModel,
 				error: valid ? undefined : r.error || "该密钥已停用。",
@@ -577,6 +587,7 @@ async function handleBalance(request, env, corsHeaders) {
 				mode: "key",
 				valid: true,
 				enabled: true,
+				unlimited_deepseek: hasCampusDeepSeek,
 				budget_cny: record.budget_cny,
 				used_cny: record.used_cny,
 				remaining_cny: remaining,
@@ -682,13 +693,8 @@ async function handleChat(request, env, ctx, corsHeaders) {
 		);
 	}
 
-	const xmuModelSet = new Set(
-		String(env.XMU_MODELS || "deepseek-v4.1-flash,local")
-			.split(",")
-			.map((s) => s.trim())
-			.filter(Boolean),
-	);
-	const isXmuRoute = xmuModelSet.has(requestedModel);
+	const isXmuRoute = isCampusModel(env, requestedModel);
+	const isCampusDeepSeek = isXmuRoute && requestedModel === CAMPUS_DEEPSEEK;
 	const effort = body?.reasoning_effort;
 	if (
 		effort !== undefined &&
@@ -817,19 +823,24 @@ async function handleChat(request, env, ctx, corsHeaders) {
 			key: accessKey,
 			ticket: nonce,
 		});
-		if (check.error || check.enabled === false)
+		if (
+			check.error ||
+			check.enabled === false ||
+			(isXmuRoute && !check.enabled)
+		)
 			return jsonResponse(
 				{ error: check.error || "密钥已停用。" },
 				check.status || 403,
 				corsHeaders,
 			);
-		if (!isXmuRoute) {
+		if (isCampusDeepSeek) {
+			billingMode = "unlimited";
+		} else if (!isXmuRoute) {
 			ticket = nonce;
 			allowance = check.remaining;
 			billingMode = "usd";
 		}
 	} else if (accessKey) {
-		billingMode = "key";
 		const record = await readKeyRecord(env.DADA_KV, accessKey);
 		if (!record) {
 			return jsonResponse(
@@ -845,8 +856,8 @@ async function handleChat(request, env, ctx, corsHeaders) {
 				corsHeaders,
 			);
 		}
-		const remaining = record.budget_cny - record.used_cny;
-		if (remaining <= 0) {
+		billingMode = isCampusDeepSeek ? "unlimited" : "key";
+		if (billingMode === "key" && record.budget_cny <= record.used_cny) {
 			return jsonResponse(
 				{
 					error:
@@ -866,7 +877,7 @@ async function handleChat(request, env, ctx, corsHeaders) {
 		if (freeUsedHint >= freeLimit) {
 			return jsonResponse(
 				{
-					error: `今日免费次数（${freeLimit} 次）已用完，将在北京时间 00:00 重置。${isXmuRoute ? "校园模型使用每日免费次数。" : ""}`,
+					error: `今日免费次数（${freeLimit} 次）已用完，将在北京时间 00:00 重置。${isCampusDeepSeek ? "启用有效密钥后，校内 DeepSeek 不限次。" : ""}`,
 				},
 				429,
 				corsHeaders,
@@ -1267,6 +1278,8 @@ async function handleChat(request, env, ctx, corsHeaders) {
 		};
 
 		const settleBilling = () => {
+			// Also covers interrupted streams. No daily KV writes or wallet charges.
+			if (billingMode === "unlimited") return Promise.resolve();
 			if (settlePromise) return settlePromise;
 			if (streamFailed && !outputChars && !usageCompletionTokens)
 				return finish();

@@ -128,6 +128,7 @@ export async function fetchBalance(
 	return {
 		mode: data.mode === "key" ? "key" : "free",
 		valid: data.valid !== false,
+		unlimitedDeepSeek: data.unlimited_deepseek === true,
 		freeLimit:
 			typeof data.free_limit === "number" ? data.free_limit : undefined,
 		freeUsed: typeof data.free_used === "number" ? data.free_used : undefined,

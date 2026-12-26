@@ -49,6 +49,7 @@ export interface DadaBalanceInfo {
 	freeLimit?: number;
 	freeUsed?: number;
 	freeRemaining?: number;
+	unlimitedDeepSeek?: boolean;
 	budgetUsd?: number;
 	usedUsd?: number;
 	remainingUsd?: number;

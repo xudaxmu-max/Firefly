@@ -163,9 +163,56 @@ assert.equal(body.reasoning_effort, "xhigh");
 assert.equal((await bal()).used_usd, 0.01048);
 await chat("gpt-image-2.6-sunburst");
 assert.equal((await bal()).used_usd, 0.04068);
+const deepseek = "deepseek-v4.1-flash";
+assert.equal((await bal()).unlimited_deepseek, true);
+assert.equal((await bal("OLD")).unlimited_deepseek, true);
+assert.ok(!(await bal("")).unlimited_deepseek);
+assert.equal((await chat(deepseek)).code, 200);
+assert.equal((await bal("")).free_remaining, 1);
 assert.equal((await chat("local")).code, 200);
-assert.equal((await chat("deepseek-v4.1-flash")).code, 429);
+assert.equal((await chat("local")).code, 429);
+assert.equal((await chat(deepseek, "")).code, 429);
+assert.equal((await chat(deepseek, "UNKNOWN")).code, 401);
+assert.equal((await chat(deepseek, "0".repeat(32))).code, 404);
+const before = [...kv.entries()];
+for (let i = 0; i < 20; i++) {
+	const reply = await chat(deepseek);
+	assert.equal(reply.code, 200);
+	assert.ok(reply.result.includes("[DONE]"));
+}
+assert.equal((await chat(deepseek, "OLD")).code, 200);
+assert.deepEqual([...kv.entries()], before);
 assert.equal((await bal()).used_usd, 0.04068);
+assert.equal((await bal("OLD")).remaining_cny, 3.73);
+kv.set("key:EMPTY", JSON.stringify({ budget_cny: 5, used_cny: 5 }));
+assert.equal((await chat(deepseek, "EMPTY")).code, 200);
+assert.equal((await chat("gpt-5.4", "EMPTY")).code, 402);
+kv.set("key:EMPTY", JSON.stringify({ enabled: false, budget_cny: 5 }));
+assert.equal((await chat(deepseek, "EMPTY")).code, 403);
+const spent = (
+	await admin("issue", { ...args, id: 2, op: crypto.randomUUID() })
+).result.key;
+const { remaining } = run("open", { key: spent, ticket: "zero" });
+run("finish", { key: spent, ticket: "zero", cost: remaining });
+assert.equal((await bal(spent)).remaining_usd, 0);
+assert.equal((await chat("gpt-5.4", spent)).code, 402);
+assert.equal((await chat(deepseek, spent)).code, 200);
+assert.equal((await bal(spent)).used_usd, 5);
+const resend = { id: 2, revision: 1, op: crypto.randomUUID(), again: true };
+assert.equal((await admin("issue", resend)).result.key, spent);
+assert.equal((await bal(spent)).remaining_usd, 0);
+await admin("toggle", {
+	id: 2,
+	revision: 2,
+	op: crypto.randomUUID(),
+	enabled: false,
+});
+assert.equal((await admin("issue", resend)).result.key, undefined);
+assert.equal((await chat(deepseek, spent)).code, 403);
+env.XMU_MODELS = "local";
+assert.equal((await bal()).unlimited_deepseek, false);
+assert.equal((await chat(deepseek)).code, 400);
+delete env.XMU_MODELS;
 assert.equal((await chat("local", key, "low")).code, 400);
 fail = true;
 assert.equal((await chat("gpt-5.4")).code, 403);
@@ -186,12 +233,14 @@ await admin("toggle", {
 });
 assert.equal((await chat("gpt-5.4")).code, 403);
 assert.equal((await chat("local")).code, 403);
+assert.equal((await chat(deepseek)).code, 403);
+assert.equal((await bal()).unlimited_deepseek, false);
 assert.equal((await bal("OLD")).remaining_cny, 3.73);
 assert.equal((await chat("local", "OLD")).code, 200);
 assert.ok((await bal("OLD")).remaining_cny < 3.73);
 assert.equal(money.costNano("gpt-5.4", 300000, 1000, 0), 1522500000);
 console.log(
-	"PASS auth, batch, stock, replay, issue collision, cached input, images, effort, campus cap, failures, concurrent calls, topup, disable, CNY and long context",
+	"PASS auth, batch, stock, replay, issue collision, cached input, images, effort, GLM cap, unlimited keyed DeepSeek, zero balances, failures, concurrent calls, topup, disable, CNY and long context",
 );
 
 const testPic = await call(
