@@ -1,5 +1,5 @@
 ---
-title: "站点更新：在线 AI 助手「哒哒」上线与双上游零服务器架构记录"
+title: "AI 助手哒哒上线"
 published: 2026-12-26
 updated: 2026-12-26
 description: "在博客顶部导航新增独立隔离的 AI 对话与生图工作区「哒哒」（/dada/），基于 Cloudflare Workers + KV 与 HTTP/2 校园隧道实现校内算力与 OpenAI 云端模型的双上游共存。"
