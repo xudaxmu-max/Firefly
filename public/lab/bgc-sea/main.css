@@ -19,28 +19,29 @@ h1{font-size:24px;font-weight:710;line-height:1.3;letter-spacing:-.5px;overflow-
 h2{font-size:16px;font-weight:650}
 .heading,.row,.spread,.sheetTitle,.plothead,.chamberHead{display:flex;justify-content:space-between;align-items:center;gap:8px}
 .heading{margin:0 3px 13px}
-#time,.small,#stamp{font-size:12px;color:var(--muted);white-space:nowrap}
+#time,.small{font-size:12px;color:var(--muted);white-space:nowrap}
 #time{display:flex;align-items:center;gap:5px}
 #time .led{box-shadow:0 0 0 3px #e8f3e0;margin-right:2px}
 #summary,.panels{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;align-content:start}
 .panel{min-width:0;background:white;border-radius:18px;padding:16px;border:1px solid #e7e6e4;box-shadow:0 2px 4px #19191103}
-#progress{padding:14px 16px 13px}
-#progress .row{font-size:14px;gap:4px;font-weight:600}
-#progress .row span:first-child{overflow-wrap:anywhere}
-#progress .row b{font-size:17px;white-space:nowrap}
-#progress .spread{gap:6px;font-size:12px}
-.count{white-space:nowrap;font-weight:600;color:var(--ink)}
-.count span{font-size:13px}
-.track{margin:10px 0 8px;display:flex;gap:3px}
-.track span{display:block;height:7px;border-radius:3px;flex:1;background:#ebebea;overflow:hidden}
-.track b{height:100%;display:block;background:#232325}
-.track .current b{background:#8bc84a}
+#progress{display:flex;flex-direction:column;justify-content:space-between;gap:15px;padding:15px 17px 19px}
+.phase-head,.phase-values{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
+.phase-head strong{font-size:15px;line-height:1.45;overflow-wrap:anywhere;font-weight:650}
+.phase-head span{color:#505055;font-size:13px;white-space:nowrap}
+.phase-values>div+div{text-align:right}
+.phase-values span{display:inline-flex;align-items:center;color:#55555a;gap:5px;font-size:12px}
+.phase-values i{display:flex;font-size:12px}
+.phase-values b{display:block;font:600 30px/1.1 var(--num);margin-top:4px;font-variant-numeric:tabular-nums}
+#percent small{font-size:.67em;margin-left:2px}
+.track{height:7px;background:#ededea;border-radius:12px;margin:0 2px}
+.track b{position:relative;display:block;height:100%;border-radius:inherit;background:#1c1c1e}
+.track b::after{content:"";position:absolute;inset:50% 0 auto auto;width:8px;height:8px;background:#c6f488;border:2px solid #1c1c1e;border-radius:50%;transform:translate(50%,-50%)}
 #chambers{padding:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));overflow:hidden}
 .chamber{padding:15px 0 12px;margin:0 14px;min-width:0}
 .chamber+.chamber{position:relative}
 .chamber+.chamber:before{content:"";position:absolute;left:-15px;top:14px;bottom:14px;width:1px;background:var(--line)}
 .chamberHead{gap:5px;justify-content:flex-start;font-weight:650;font-size:14px}
-.chamberHead i{color:#ed7000;font-size:16px}.chamber+.chamber .chamberHead i{color:var(--purple)}
+.chamberHead i{font-size:16px}
 .port{color:var(--muted);font:normal 12px var(--num);letter-spacing:.4px;margin-left:auto}
 .reading{font:600 clamp(29px,8.1vw,39px)/1.12 var(--num);letter-spacing:-.75px;margin:7px 0 1px}
 .caption{font-size:11.5px;color:var(--muted)}
@@ -52,7 +53,7 @@ h2{font-size:16px;font-weight:650}
 .switch button{font-size:13px;white-space:nowrap;min-height:31px;flex:1;padding:0 9px;color:#54545a;border-radius:8px}
 .switch button[aria-pressed=true]{background:#fff;font-weight:650;color:#17171a;box-shadow:0 1px 4px #00000013}
 #expand,#close{width:34px;height:34px;flex-shrink:0;border:1px solid var(--line);border-radius:50%}
-#legend{display:flex;gap:16px;align-items:center;justify-content:center;font-size:12px;min-height:30px;margin-top:4px;font-family:var(--num),"Microsoft YaHei",sans-serif}
+#legend{display:flex;gap:3px 16px;flex-wrap:wrap;align-items:center;justify-content:center;font-size:13px;min-height:30px;margin-top:4px;font-family:var(--num),"Microsoft YaHei",sans-serif}
 #legend>span{display:flex;align-items:center;gap:5px}
 #legend .timeTag{font-weight:700;font-size:13px}
 #plot{position:relative;flex:1;min-height:192px;touch-action:pan-y;outline:none}
@@ -60,11 +61,7 @@ h2{font-size:16px;font-weight:650}
 #ranges{margin-top:6px;background:white;gap:2px;padding:0;border-top:1px solid var(--line);padding-top:7px;border-radius:0}
 #ranges button{font-size:13px;min-height:33px;padding:0 3px;min-width:0}
 #ranges button[aria-pressed=true],.primary{background:var(--ink);color:white}
-#hydro .hydros,#stats .cols{margin-top:12px;display:grid;grid-template-columns:1fr 1fr;gap:12px}
-.hydros .number{font:600 24px var(--num);margin-top:3px}
-.hydros small{font-size:13px;font-weight:400}
-.link{color:#55555d;font-size:13px}
-#stamp{white-space:normal;text-align:center;padding:16px 0 2px;line-height:1.6}
+#historyIssue{color:#ab241e;text-align:center;font-size:13px;padding:12px}
 #offline,#issue{color:#ab241e;font-size:13px;line-height:1.6;overflow-wrap:anywhere}
 #offline{background:#fff1ed;border:1px solid #ffddd4;border-radius:13px;padding:11px 14px;margin-bottom:12px}
 #offline.warn{background:#fff7df;border-color:#f5df94;color:#322808}
@@ -93,13 +90,15 @@ body[data-page="1"] #expand{display:none}
 .step.done .index{background:#ededeb;color:#18181a;border:0}.step.active .index{background:#222;color:#cff790;border-color:#222}
 .step.active{font-weight:650}.step .small{margin-left:auto;font-weight:400}
 body[data-page="2"] main{width:min(100%,2000px)}
-body[data-page="2"] #route{display:flex;flex-direction:column;padding:0;overflow:hidden}
+#route{display:flex;flex-direction:column;padding:0;overflow:hidden}
 .flow-toolbar,.flow-note{padding:10px 14px;display:flex;align-items:center;justify-content:space-between;gap:8px}
 .flow-toolbar .switch{width:auto}
 .flow-toolbar .switch button{padding:2px 13px;height:31px;font-weight:560;font-size:14px}
 .flow-toolbar [data-expand]{height:34px;min-width:34px;background:#f0f0ef;border-radius:10px}
 .flow-toolbar svg{width:18px;height:18px}
 .flow-board{position:relative;overflow:hidden;height:clamp(190px,39vw,785px);min-height:0;border-block:1px solid var(--line);background:radial-gradient(circle,#dce1e6 1px,transparent 1px) 50% 50% / 20px 20px,#fbfcfe;touch-action:none;user-select:none;-webkit-user-select:none}
+body[data-page="0"]:not(.flow-wide) .flow-board{width:100%;height:auto;aspect-ratio:1816/688;min-height:180px}
+body[data-page="0"]:not(.flow-wide) .flow-board[data-zoomed="false"]{touch-action:pan-y}
 .flow-board[data-zoomed="true"]{cursor:grab}
 .flow-board:active{cursor:grabbing}
 .station-svg{display:block;width:100%;height:100%;pointer-events:none;font-family:"Microsoft YaHei UI","Microsoft YaHei","PingFang SC",Arial,sans-serif;font-variant-numeric:tabular-nums}
@@ -173,14 +172,22 @@ html[data-cloud] #dialogTitle{font-size:22px;outline:0}
 html[data-cloud] #note{margin-bottom:18px}
 html[data-cloud] #settings .primary{margin-top:18px;min-height:46px}
 .heading h1,.step span{overflow-wrap:anywhere}
+.heading h1{text-wrap:balance}
+html{scroll-padding-bottom:calc(var(--bottom) + 12px)}
+@media(max-width:759px){
+ .heading h1{font-size:clamp(19px,5.45vw,24px)}
+ .step-scope{display:block;color:#55555a;font-size:13px;font-weight:550;letter-spacing:0;margin-bottom:3px}
+ .step-scope span{display:none}
+}
+@media(min-width:760px) and (max-width:777px){main{padding-inline:16px}}
 .step .small,.step .index,#time{flex-shrink:0}
 .step span:nth-child(2){min-width:0}
 dialog input{display:block;background:white;border:1px solid #d5d4d3;width:100%;padding:10px;border-radius:9px;font-size:16px;margin-top:4px}
 .primary,.secondary{border-radius:13px;padding:12px;display:block;width:100%;margin-top:10px;font-weight:600}
 .secondary{background:#f0f0ef}
-@media(max-width:365px){.bar,main{padding-left:10px;padding-right:10px}.chamber{margin:0 10px}.chamber+.chamber:before{left:-11px}.chamberHead{font-size:13px;gap:3px}.switch button{padding:0 6px}#metrics button{font-size:12px}#legend{gap:8px}.duo b{font-size:14px}#progress .spread{font-size:11px}header img{width:99px}#progress{padding:13px 12px}#ranges button{font-size:12px}.panel{padding:13px}.caption{font-size:11px}.heading h1{font-size:21px}}
-@media(min-width:760px){.bar,main{padding-left:26px;padding-right:26px}main{padding-top:26px}.heading{margin-bottom:18px}h1{font-size:32px}.panels{grid-template-columns: minmax(320px,.9fr) minmax(390px,1.5fr);gap:16px}#summary{gap:16px}#progress{padding:19px 16px}#chambers{min-height:208px}.chamber{padding:20px 0}.duo{gap:9px;margin-top:16px}#graph{grid-column:2;grid-row:1/3;padding:18px 20px}#hydro{grid-row:2;grid-column:1}#plot{min-height:248px}#route{grid-column:1/3}#route svg.diagram{max-height:470px}#parts{grid-column:1/3;display:grid;grid-template-columns:1fr 1fr;column-gap:28px}#parts h2{grid-column:1/-1}#steps{grid-column:2;grid-row:1/3}#events{grid-column:1;grid-row:2;align-self:start}body[data-page="1"] #graph{grid-column:1/3;grid-row:auto}#stats{grid-column:1/3}#time,.small{font-size:14px}nav button{flex-direction:row;font-size:15px;gap:7px}}
-@media(orientation:landscape) and (max-height:580px){body[data-page="1"] header,body[data-page="2"] header{display:none}body[data-page="1"] .heading,body[data-page="2"] .heading{margin-bottom:6px}main{padding-top:7px}h1{font-size:18px}body[data-page="1"] #plot{min-height:185px}body[data-page="2"] #route svg.diagram{max-height:70vh}nav{height:48px;padding-bottom:0}nav button{flex-direction:row}body[data-page="1"] #graph{padding:8px 16px}body[data-page="1"] #ranges{margin-top:0;padding-top:4px}body[data-page="1"] #legend{margin:0}body[data-page="1"] .heading{display:none}}
+@media(max-width:365px){.bar,main{padding-left:10px;padding-right:10px}.chamber{margin:0 10px}.chamber+.chamber:before{left:-11px}.chamberHead{font-size:13px;gap:3px}.switch button{padding:0 6px}#metrics button{font-size:12px}#legend{gap:8px}.duo b{font-size:14px}.phase-head span{font-size:12px}.phase-values b{font-size:26px}header img{width:99px}#progress{padding:13px 12px}#ranges button{font-size:12px}.panel{padding:13px}.caption{font-size:11px}.heading h1{font-size:21px}}
+@media(min-width:760px){.bar,main{padding-left:26px;padding-right:26px}main{padding-top:26px}.heading{margin-bottom:18px}h1{font-size:32px}.panels{grid-template-columns: minmax(320px,.9fr) minmax(390px,1.5fr);gap:16px}#summary{gap:16px}#progress{padding:19px 16px}#chambers{min-height:208px}.chamber{padding:20px 0}.duo{gap:9px;margin-top:16px}#graph{grid-column:2;grid-row:1;padding:18px 20px}body[data-page="0"] #summary{grid-template-rows:1fr auto}#progress{padding:18px 20px 21px}.phase-values b{font-size:34px}.phase-values span,.phase-head span{font-size:14px}.phase-head strong{font-size:16px}#plot{min-height:248px}#route{grid-column:1/3}#parts{grid-column:1/3;display:grid;grid-template-columns:1fr 1fr;column-gap:28px}#parts h2{grid-column:1/-1}#steps{grid-column:2;grid-row:1/3}#events{grid-column:1;grid-row:2;align-self:start}body[data-page="1"] #graph{grid-column:1/3;grid-row:auto}#stats{grid-column:1/3}#time,.small{font-size:14px}nav button{flex-direction:row;font-size:15px;gap:7px}}
+@media(orientation:landscape) and (max-height:580px){body[data-page="1"] header,body[data-page="2"] header{display:none}body[data-page="1"] .heading,body[data-page="2"] .heading{margin-bottom:6px}main{padding-top:7px}h1{font-size:18px}body[data-page="1"] #plot{min-height:185px}nav{height:48px;padding-bottom:0}nav button{flex-direction:row}body[data-page="1"] #graph{padding:8px 16px}body[data-page="1"] #ranges{margin-top:0;padding-top:4px}body[data-page="1"] #legend{margin:0}body[data-page="1"] .heading{display:none}}
 
 /* The connection dialog shares the lab night sky. Data views retain their instrument colors. */
 html[data-cloud] #settings::backdrop{

@@ -23,6 +23,8 @@ function createScene(){
  '<div class="flow-board" tabindex="0" aria-label="流路图，可双指缩放或拖动查看">'+stationArt.markup+'</div>'+
  '<div class="flow-note"><div class="flow-zoom"><button data-scale="-1" aria-label="缩小">−</button><button data-scale="0" aria-label="还原全图">复位</button><button data-scale="1" aria-label="放大">+</button></div><span id="routeState"></span>'+(stage==='demo'?'<button class="demoToggle" id="animate">预览流向动效</button>':'')+'</div>';
  const svg=panel.querySelector('.station-svg'),board=panel.querySelector('.flow-board');
+ const light=svg.querySelector('[data-device="CHAMBER4"] .wd-name');
+ if(light)light.textContent=light.textContent.replace('明室','亮室');
  let zoom=1,cx=896,cy=332,area=0,scale=1,fit=1;
  const contacts=new Map();
  function update(){
@@ -88,6 +90,7 @@ function createScene(){
  };
  board.onpointermove=e=>{
   if(!contacts.has(e.pointerId))return;
+  if(e.pointerType==='touch'&&contacts.size===1&&zoom<=1.001)return;
   const a=transform();contacts.set(e.pointerId,coord(e));const b=transform();
   shift(b.distance/a.distance,a.center,b.center)
  };
@@ -227,6 +230,7 @@ function flow(z,r,sim){
  text($('#routeState'),state);
  if(stage==='demo')text($('#animate'),pv?'结束演示':'预览流向动效');
  const rotary=idx=>valves['R'+idx]||missing;
+ if(tab!==2)return;
  $('#parts').innerHTML='<h2>部件状态 <span class="small">'+(levels.some(ok)?'液位为估算值':'液位未同步')+'</span></h2>'+row('50 通阀反馈',portLabel)+row('海水蠕动泵',pumpText)+row('压差 DP1',fmt(r[6])+' kPa')+row('流量 F1',fmt(r[7],1)+' mL/min')+
  row('切换阀 2 / 3 指令',rotary(2)+' / '+rotary(3))+row('示踪剂选择阀指令',rotary(1))+row('注射泵目标位置',fmt(dose,0)+' µL')+row('TV1–TV5 指令',Array.from({length:5},(_,i)=>valves['TV'+(i+1)]||'?').join(' · '))
 }

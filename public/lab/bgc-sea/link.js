@@ -1,6 +1,6 @@
 'use strict';
 const modal=$('#settings');
-let verifiedHost='';
+let verifiedHost='',expiryTimer;
 async function matchesBroker(host) {
  const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(host));
  return Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('')==='62634b5d3e5f5bbfc2119cb1ac9d004d4a789030784d8c4aa67896fb4359c2e4'
@@ -22,32 +22,64 @@ function openSource(){
  if(production){$('#dialogTitle').tabIndex=-1;$('#dialogTitle').focus({preventScroll:true})}
 }
 function resetLink(next){
+ clearTimeout(expiryTimer);
  releaseScene();
  const old=client;client=null;if(old)old.end(true);
  msg=null;runPlan=null;historyMap.clear();receive=0;stage=next;focusT=0;previewFlow=false;previousRender='';lastSource='';
+ historySamples.clear();receiveTick=null;clockProbe=null;clockDelta=0;
+ $('#historyIssue').hidden=true;
  for(const id of ['route','parts','steps','events','stats'])$('#'+id).replaceChildren();
  delete $('#route').dataset.render;
  statusText='';$('#pass').value=''
 }
 function goDemo(){resetLink('demo');demoTick();switchPage(0)}
-function ingest(topic,data,root){
+// The live topic is non-retained. For mismatched clocks require two advancing,
+// normally spaced messages. A replay, a burst on wake or a duplicate cannot refresh the badge.
+function confirmClock(p,now,tick){
+ const delta=now-p.t;
+ const forward=!msg||p.t>msg.t;
+ if(msg&&p.t===msg.t)return false;
+ const aligned=Math.abs(delta)<=4000;
+ const tracking=live()&&Math.abs(delta-clockDelta)<=2000;
+ if(forward&&(aligned||tracking)){
+  clockProbe=null;return true
+ }
+ if(!forward&&(Math.abs(delta-clockDelta)<=2000||live()&&Math.abs(delta)>=Math.abs(clockDelta)))return false;
+ const prev=clockProbe;
+ if(prev&&prev.t===p.t)return false;
+ const gap=prev?tick-prev.tick:0;
+ if(prev&&prev.sim===p.sim&&gap>=1800&&gap<=9500&&p.t-prev.t>=2000&&
+    Math.abs(p.t-prev.t-gap)<=1500&&Math.abs(delta-prev.delta)<=1500){
+  clockProbe=null;return true
+ }
+ clockProbe={tick,t:p.t,delta,sim:p.sim};
+ if(!live()){
+  statusText='已收到数据，正在核对仪器时间和更新间隔…';render()
+ }
+ return false
+}
+function ingest(topic,data,root,retained=false){
  if(data.length>32000)return;
  let p;try{p=JSON.parse(new TextDecoder().decode(data))}catch{return}
  if(!p||p.v!==1||![0,1].includes(p.sim))return;
  const now=Date.now(),good=v=>Array.isArray(v)&&v.length===8&&v.every(y=>y===null||ok(y)&&Math.abs(y)<1e9);
  if(topic===root+'live'){
-  if(!ok(p.t)||p.t>now+5000||!good(p.r)||p.t<=(msg?.t??0)||typeof p.name!=='string'||p.name.length>80)return;
+  if(retained||!Number.isSafeInteger(p.t)||p.t<=0||p.t>8640000000000000||!good(p.r)||typeof p.name!=='string'||p.name.length>80)return;
   if(!Array.isArray(p.link)||p.link.length!==2||!Array.isArray(p.tv)||!Array.isArray(p.sel))return;
   if(p.wire&&!Array.isArray(p.wire)||p.plan&&!Array.isArray(p.plan)||!Number.isInteger(p.n)||!Number.isInteger(p.i)||p.i<0||p.i>p.n||p.n>10000)return;
-  if(p.t<now-12000){statusText='上位机数据已过期，等待新数据';render();return}
-  if(msg&&msg.sim!==p.sim)historyMap.clear();
-  receive=now;msg=p;stage='online';statusText='';
+  const tick=performance.now();
+  if(!confirmClock(p,now,tick))return;
+  if((msg?.sim??0)!==p.sim){historyMap.clear();historySamples.clear()}
+  receive=now;receiveTick=tick;clockDelta=now-p.t;msg=p;stage='online';statusText='';
+  clearTimeout(expiryTimer);
+  expiryTimer=setTimeout(render,liveTimeout+10);
   historyMap.set(p.t,readings());prune();render()
  }else if(topic===root+'plan'&&typeof p.key==='string'&&Array.isArray(p.items)&&p.items.length<=100&&p.items.every(x=>typeof x==='string'&&x.length<=80)){
   runPlan=p;render()
- }else if(topic.startsWith(root+'h/')&&msg&&p.sim===msg.sim&&Array.isArray(p.rows)&&p.rows.length<=12){
+ }else if(topic.startsWith(root+'h/')&&p.sim===(msg?.sim??0)&&Array.isArray(p.rows)&&p.rows.length<=12){
+  const end=instrumentNow();
   for(const q of p.rows){
-   if(!Array.isArray(q)||!ok(q[0])||q[0]<now-43200000||q[0]>now||!good(q.slice(1)))continue;
+   if(!Array.isArray(q)||!Number.isSafeInteger(q[0])||q[0]<end-43200000||q[0]>end+(msg?4000:43200000)||!good(q.slice(1)))continue;
    historySamples.add(q[0]);historyMap.set(q[0],q.slice(1))
   }
   if(tab<2)queueDraw()
@@ -77,18 +109,17 @@ async function login(e){
  catch{stage='error';statusText='连接失败，请点右上角检查地址';render();return}
  client=conn;
  const current=fn=>(...args)=>{if(client===conn)fn(...args)};
- let subscribed=false;
  const failure=()=>{stage='error';statusText='认证或订阅失败，请检查只读账号和权限';client=null;conn.end(true);render()};
  conn.on('connect',current(()=>{
-  subscribed=false;stage='waiting';statusText='已连接 EMQX，等待上位机数据';render();
-  conn.subscribe(root+'live',{qos:0},current((err,g)=>{if(err||g?.some(x=>x.qos===128))failure()}))
+  clockProbe=null;stage='waiting';statusText='已连接 EMQX，等待上位机数据';render();
+  conn.subscribe(root+'live',{qos:0},current((err,g)=>{
+   if(err||g?.some(x=>x.qos===128)){failure();return}
+   conn.subscribe([root+'h/+',root+'plan'],{qos:0},current((err,g)=>{$('#historyIssue').hidden=!(err||g?.some(x=>x.qos===128))}))
+  }))
  }));
- conn.on('message',current((topic,buf)=>{
-  ingest(topic,buf,root);
-  if(!subscribed&&stage==='online'){subscribed=true;conn.subscribe([root+'h/+',root+'plan'],{qos:0},current((err,g)=>{if(err||g?.some(x=>x.qos===128)){$('#stamp').textContent='历史订阅未获授权'}}))}
- }));
+ conn.on('message',current((topic,buf,packet)=>ingest(topic,buf,root,packet?.retain)));
  conn.on('error',current(err=>{if([4,5,134,135].includes(err.code))failure()}));
- conn.on('close',current(()=>{stage='connecting';statusText='网络已断开，正在重连…';render()}))
+ conn.on('close',current(()=>{clockProbe=null;stage='connecting';statusText='网络已断开，正在重连…';render()}))
 }
 document.addEventListener('click',e=>{
  const b=e.target.closest('button');if(!b)return;
@@ -106,7 +137,13 @@ document.addEventListener('click',e=>{
 });
 $('#login').onsubmit=login;
 modal.addEventListener('close',()=>{$('#pass').value=''});
-function cycle(){if(stage==='demo')demoTick();prune();render()}
+function cycle(){
+ if(stage==='demo')demoTick();
+ if(clockProbe&&performance.now()-clockProbe.tick>=liveTimeout){
+  clockProbe=null;if(!live())statusText='未收到连续更新，请检查上位机同步状态和网络'
+ }
+ prune();render()
+}
 window.addEventListener('resize',queueDraw);
 if(window.ResizeObserver)new ResizeObserver(queueDraw).observe($('#plot'));
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){cycle();queueDraw()}});

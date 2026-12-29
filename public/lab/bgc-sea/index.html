@@ -10,11 +10,11 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>BGC-SEA · 只读监测</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="main.css?v=night3">
-<script defer src="monitor.js?v=flow2"></script>
+<link rel="stylesheet" href="main.css?v=overview1229">
+<script defer src="monitor.js?v=overview1229"></script>
 <script defer src="station-art.js?v=flow2"></script>
-<script defer src="flow.js?v=flow3"></script>
-<script defer src="link.js?v=night3"></script>
+<script defer src="flow.js?v=overview1229"></script>
+<script defer src="link.js?v=overview1229"></script>
 <link rel="stylesheet" href="../back.css?v=3">
 </head>
 <body>
@@ -36,14 +36,13 @@
 <div id="plot" tabindex="0" role="group" aria-label="实测曲线，点按或使用方向键查值"></div>
 <div class="switch" id="ranges"></div>
 </section>
-<div id="hydro"></div>
 <section class="panel" id="stats" hidden></section>
-<section class="panel" id="route" hidden></section>
+<section class="panel" id="route" aria-label="仪器流路" hidden></section>
 <section class="panel" id="parts" hidden></section>
 <section class="panel" id="steps" hidden></section>
 <section class="panel" id="events" hidden></section>
 </div>
-<div id="stamp"></div>
+<p id="historyIssue" role="status" hidden>历史订阅未获授权</p>
 </main>
 <nav aria-label="监测页面"><div class="bar">
 <button data-tab="0"><i data-icon="monitor"></i>总览</button>
